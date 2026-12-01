@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="referrer" content="no-referrer" />
+    <link rel="icon" href="data:," />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'" />
+    <title>Study 6 Live Hand Preview</title>
+  </head>
+  <body>
+    <main>
+      <h1>Live hand preview</h1>
+      <p>Open in Quest Browser, put down your controllers, and enter VR with hand tracking enabled.</p>
+      <div class="controls">
+        <button id="enter-vr" type="button" disabled>Enter VR</button>
+        <label for="view-mode">Show</label>
+        <select id="view-mode">
+          <option value="both">Mesh and joint axes</option>
+          <option value="mesh">Mesh only</option>
+          <option value="joints">Joint axes only</option>
+        </select>
+      </div>
+      <p id="preview-status" role="status">Loading both hand models…</p>
+      <p id="tracking-status">Left: waiting · Right: waiting</p>
+      <canvas id="preview-canvas" aria-label="Live hand tracking view"></canvas>
+      <p class="note">Joint axes: X red, Y green, Z blue. Hide one hand and bring it back to check recovery.</p>
+      <a id="model-license" download="webxr-hand-assets-MIT.md">Hand model license</a>
+    </main>
+    <script type="module" src="/src/hand-preview.ts"></script>
+  </body>
+</html>

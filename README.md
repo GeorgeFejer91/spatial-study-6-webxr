@@ -284,6 +284,24 @@ any study use, validate both DHS and SHD, both timing paths, controller and
 physical hand input, system keyboard behavior, audio playback, reload recovery,
 exports, and the companion on the exact deployed revision.
 
+## Live hand preview
+
+The standalone `hand-preview.html` route is for live hand mesh diagnostics.
+It requests articulated hand tracking and shows the two generic WebXR skins,
+optional joint axes, and separate tracking states for each hand. It does not
+open a study session or require the Sensor Bridge.
+
+```console
+npm run build:hand-preview
+```
+
+Serve `dist-hand-preview/` with a browser-trusted HTTPS origin and open
+`hand-preview.html` in Quest Browser. Enable hand tracking, set the controllers
+down, choose **Mesh and joint axes**, and press **Enter VR**. Turn each wrist,
+make a fist and pinch, then take one hand out of view. Check that the other
+hand remains visible and the missing hand returns once it is tracked again.
+Exit and re-enter VR to check that tracking starts from a fresh session.
+
 ## Hybrid Sensor Bridge implementation
 
 The implemented host-side slice and its exact limitations are documented in

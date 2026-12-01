@@ -8,6 +8,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build && node tools/build-release-manifest.mjs",
+    "build:hand-preview": "tsc && vite build --mode hand-preview --outDir dist-hand-preview",
     "manifest:release": "node tools/build-release-manifest.mjs",
     "preview": "vite preview",
     "test": "vitest",

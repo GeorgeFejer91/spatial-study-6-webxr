@@ -1,0 +1,186 @@
+import './hand-preview.css'
+import {
+  CanvasTexture, Color, DirectionalLight, HemisphereLight, PerspectiveCamera, Quaternion,
+  Scene, Sprite, SpriteMaterial, SRGBColorSpace, Vector3, WebGLRenderer,
+} from 'three'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { fitPanelButtons } from './companion/panel-text.ts'
+import { bindLiveHandMesh, type LiveHandState } from './xr/live-hand-mesh.ts'
+import leftAsset from './xr/hand-preview-assets/left.glb?url'
+import rightAsset from './xr/hand-preview-assets/right.glb?url'
+import assetLicense from './xr/hand-preview-assets/LICENSE.md?url&no-inline'
+
+const canvas = document.querySelector<HTMLCanvasElement>('#preview-canvas')!
+const enter = document.querySelector<HTMLButtonElement>('#enter-vr')!
+const mode = document.querySelector<HTMLSelectElement>('#view-mode')!
+const status = document.querySelector<HTMLElement>('#preview-status')!
+const tracking = document.querySelector<HTMLElement>('#tracking-status')!
+document.querySelector<HTMLAnchorElement>('#model-license')!.href = assetLicense
+
+const sides = ['left', 'right'] as const
+const stateLabels: Record<LiveHandState, string> = {
+  waiting: 'waiting', tracked: 'tracked (25/25)', lost: 'tracking lost',
+}
+
+async function setup() {
+  const stopTextFit = fitPanelButtons(document.querySelector('main')!)
+  const renderer = new WebGLRenderer({ canvas, antialias: true })
+  renderer.xr.enabled = true
+  renderer.xr.setReferenceSpaceType('local-floor')
+  const scene = new Scene()
+  scene.background = new Color('#0c1118')
+  const camera = new PerspectiveCamera(55, 1, 0.02, 12)
+  scene.add(new HemisphereLight(0xffffff, 0x7d8ca5, 2.2))
+  const light = new DirectionalLight(0xffffff, 1.6)
+  light.position.set(-1, 2, 1)
+  scene.add(light)
+
+  const loader = new GLTFLoader()
+  const [left, right] = await Promise.all([leftAsset, rightAsset].map(async (url) => {
+    const { scene: model } = await loader.loadAsync(url)
+    const hand = bindLiveHandMesh(model)
+    scene.add(model, hand.markers)
+    return hand
+  }))
+  const hands = { left, right }
+
+  const display = document.createElement('canvas')
+  display.width = 512
+  display.height = 112
+  const displayContext = display.getContext('2d')
+  if (!displayContext) throw new Error('Could not initialize the tracking display.')
+  const context = displayContext
+  const texture = new CanvasTexture(display)
+  texture.colorSpace = SRGBColorSpace
+  const hud = new Sprite(new SpriteMaterial({ map: texture, depthTest: false, depthWrite: false, toneMapped: false }))
+  hud.scale.set(0.46, 0.10, 1)
+  hud.renderOrder = 2
+  hud.visible = false
+  scene.add(hud)
+  const headRotation = new Quaternion()
+  const hudOffset = new Vector3()
+  const states: Record<(typeof sides)[number], LiveHandState> = { left: 'waiting', right: 'waiting' }
+  let lastTrackingText = ''
+  function showTracking() {
+    const leftText = `Left: ${stateLabels[states.left]}`
+    const rightText = `Right: ${stateLabels[states.right]}`
+    const trackingText = `${leftText} · ${rightText}`
+    if (trackingText === lastTrackingText) return
+    lastTrackingText = trackingText
+    tracking.textContent = trackingText
+    context.fillStyle = '#141d27'
+    context.fillRect(0, 0, display.width, display.height)
+    context.font = '600 30px system-ui, sans-serif'
+    context.fillStyle = '#f2f5f8'
+    context.fillText(leftText, 18, 42)
+    context.fillText(rightText, 18, 85)
+    texture.needsUpdate = true
+  }
+  showTracking()
+
+  const resize = () => {
+    if (renderer.xr.isPresenting) return
+    const width = Math.max(1, canvas.clientWidth)
+    const height = Math.max(1, canvas.clientHeight)
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+    renderer.setSize(width, height, false)
+    camera.aspect = width / height
+    camera.updateProjectionMatrix()
+    renderer.render(scene, camera)
+  }
+  const observer = new ResizeObserver(resize)
+  observer.observe(canvas)
+  resize()
+
+  renderer.setAnimationLoop((_time, frame) => {
+    const space = renderer.xr.getReferenceSpace()
+    if (!frame || !space) return
+    let leftSource: XRHand | undefined
+    let rightSource: XRHand | undefined
+    for (const source of frame.session.inputSources) {
+      if (!source.hand) continue
+      if (source.handedness === 'left') leftSource = source.hand
+      if (source.handedness === 'right') rightSource = source.hand
+    }
+
+    states.left = hands.left.update(frame, leftSource, space)
+    states.right = hands.right.update(frame, rightSource, space)
+    for (const side of sides) {
+      hands[side].mesh.visible &&= mode.value !== 'joints'
+      hands[side].markers.visible &&= mode.value !== 'mesh'
+    }
+    showTracking()
+
+    const viewer = frame.getViewerPose(space)
+    hud.visible = viewer !== null
+    if (viewer) {
+      const { position, orientation } = viewer.transform
+      headRotation.set(orientation.x, orientation.y, orientation.z, orientation.w)
+      hudOffset.set(0, 0.24, -0.85).applyQuaternion(headRotation)
+      hud.position.set(position.x, position.y, position.z).add(hudOffset)
+    }
+    renderer.render(scene, camera)
+  })
+
+  renderer.xr.addEventListener('sessionend', () => {
+    for (const side of sides) {
+      hands[side].reset()
+      states[side] = 'waiting'
+    }
+    hud.visible = false
+    showTracking()
+    status.textContent = 'Session ended. Select Enter VR to try again.'
+    enter.textContent = 'Enter VR'
+    enter.disabled = false
+    mode.disabled = false
+    resize()
+  })
+
+  const xr = window.isSecureContext ? navigator.xr : undefined
+  if (!xr) {
+    status.textContent = window.isSecureContext
+      ? 'Both models loaded. Open this page in Quest Browser to start an immersive session.'
+      : 'Both models loaded. Serve this page over HTTPS to enter VR.'
+  } else if (await xr.isSessionSupported('immersive-vr').catch(() => false)) {
+    status.textContent = 'Both models loaded. Ready to enter VR.'
+    enter.disabled = false
+    enter.addEventListener('click', async () => {
+      const active = renderer.xr.getSession()
+      if (active) {
+        await active.end().catch(() => { status.textContent = 'Use the Quest system menu to exit VR.' })
+        return
+      }
+
+      enter.disabled = true
+      let session: XRSession | undefined
+      try {
+        session = await xr.requestSession('immersive-vr', { requiredFeatures: ['local-floor', 'hand-tracking'] })
+        await renderer.xr.setSession(session)
+        if (renderer.xr.getSession() !== session || !renderer.xr.isPresenting) return
+        mode.disabled = true
+        enter.textContent = 'Exit VR'
+        status.textContent = 'Immersive session active. Hold both hands in view.'
+      } catch {
+        await session?.end().catch(() => undefined)
+        status.textContent = 'Could not start hand tracking. Enable hands on Quest and try again.'
+      } finally {
+        enter.disabled = false
+      }
+    })
+  } else {
+    status.textContent = 'Both models loaded. Immersive VR is unavailable in this browser.'
+  }
+
+  window.addEventListener('pagehide', (event) => {
+    if (event.persisted) return
+    observer.disconnect()
+    stopTextFit()
+    renderer.setAnimationLoop(null)
+    void renderer.xr.getSession()?.end().catch(() => undefined)
+    renderer.dispose()
+  })
+}
+
+void setup().catch((error: unknown) => {
+  status.textContent = error instanceof Error ? `Preview unavailable. ${error.message}` : 'Preview unavailable.'
+})
