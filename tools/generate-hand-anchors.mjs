@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
-import { SkinnedMesh, Triangle, Vector3 } from 'three'
+import { Plane, SkinnedMesh, Triangle, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 
 const particleCount = 1024
@@ -17,7 +17,7 @@ function halton(index, base) {
   return value
 }
 
-function sampleSurface(geometry) {
+function sampleSurface(geometry, wristPlane) {
   const positions = geometry.getAttribute('position')
   const index = geometry.index
   const vertexAt = (offset, out) => out.fromBufferAttribute(positions, index?.getX(offset) ?? offset)
@@ -39,8 +39,8 @@ function sampleSurface(geometry) {
   if (!(totalArea > 0) || !Number.isFinite(totalArea)) throw new Error('Invalid hand surface area.')
 
   const position = new Vector3()
-  const candidates = Array.from({ length: candidateCount }, (_, index) => {
-    const sample = index + 1
+  const candidates = []
+  for (let sample = 1; candidates.length < candidateCount && sample <= candidateCount * 4; sample++) {
     const area = halton(sample, 2) * totalArea
     let low = 0, high = faces.length - 1
     while (low < high) {
@@ -57,10 +57,14 @@ function sampleSurface(geometry) {
     vertexAt(offset, triangle.a)
     vertexAt(offset + 1, triangle.b)
     vertexAt(offset + 2, triangle.c)
-    const center = position.copy(triangle.a).multiplyScalar(1 - u - v)
-      .addScaledVector(triangle.b, u).addScaledVector(triangle.c, v).clone()
-    return { center, row: [offset, u, v] }
-  })
+    position.copy(triangle.a).multiplyScalar(1 - u - v)
+      .addScaledVector(triangle.b, u).addScaledVector(triangle.c, v)
+    // Test the sampled point so triangles crossing the plane retain their hand side.
+    if (wristPlane.distanceToPoint(position) >= 0) {
+      candidates.push({ center: position.clone(), row: [offset, u, v] })
+    }
+  }
+  if (candidates.length !== candidateCount) throw new Error('Not enough surface candidates above the wrist.')
 
   // Select the farthest unused candidate from the current set on the bind
   // surface. This reduces clumps and deterministically preserves anchor order.
@@ -87,7 +91,15 @@ for (const side of ['left', 'right']) {
   const meshes = []
   scene.traverse((object) => { if (object instanceof SkinnedMesh) meshes.push(object) })
   if (meshes.length !== 1) throw new Error(`Expected one ${side} skin.`)
-  const anchors = sampleSurface(meshes[0].geometry)
+  const [mesh] = meshes
+  const wrist = mesh.skeleton.getBoneByName('wrist')
+  const middleKnuckle = mesh.skeleton.getBoneByName('middle-finger-phalanx-proximal')
+  if (!wrist || !middleKnuckle) throw new Error(`Missing ${side} wrist or middle-finger joint.`)
+  const wristPosition = mesh.worldToLocal(wrist.getWorldPosition(new Vector3()))
+  const knucklePosition = mesh.worldToLocal(middleKnuckle.getWorldPosition(new Vector3()))
+  const towardFingers = knucklePosition.sub(wristPosition).normalize()
+  const wristPlane = new Plane().setFromNormalAndCoplanarPoint(towardFingers, wristPosition)
+  const anchors = sampleSurface(mesh.geometry, wristPlane)
   const meshSha256 = createHash('sha256').update(bytes).digest('hex')
   const output = '{\n  "meshSha256": "' + meshSha256 + '",\n  "anchors": [\n' +
     anchors.map((row) => '    ' + JSON.stringify(row)).join(',\n') + '\n  ]\n}\n'

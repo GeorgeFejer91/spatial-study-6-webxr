@@ -27,6 +27,14 @@ test.each(['left', 'right'] as const)('places 1,024 anchors on the %s skin and f
   const before = findAnchor(0)
   expect(before.toArray().every(Number.isFinite)).toBe(true)
 
+  const wrist = mesh.skeleton.getBoneByName('wrist')!.getWorldPosition(new Vector3())
+  const middleKnuckle = mesh.skeleton.getBoneByName('middle-finger-phalanx-proximal')!
+    .getWorldPosition(new Vector3())
+  const towardFingers = middleKnuckle.sub(wrist).normalize()
+  const anchorsOnWristSide = Array.from({ length: centers.count }, (_, i) => findAnchor(i))
+    .filter((point) => point.sub(wrist).dot(towardFingers) < -0.000001)
+  expect(anchorsOnWristSide).toHaveLength(0)
+
   const moved = new Vector3(0.125, -0.25, 0.5)
   mesh.skeleton.bones.forEach((bone) => bone.position.add(moved))
   particles.update(true)

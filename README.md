@@ -305,8 +305,10 @@ remain visible and the missing hand should return once tracking resumes.
 Exit VR to switch to **Mesh and joint axes** for comparison.
 
 The anchor files store triangle offsets and barycentric weights for the pinned
-GLBs. Regenerate with `node tools/generate-hand-anchors.mjs` and check for drift
-with `npm run check:hand-anchors`. The white discs are diagnostic visuals.
+GLBs. The generator samples on the finger side of a rest-pose plane through the
+wrist joint, leaving the wrist end bare. Regenerate with
+`node tools/generate-hand-anchors.mjs` and check for drift with
+`npm run check:hand-anchors`. The white discs are diagnostic visuals.
 
 ## Hybrid Sensor Bridge implementation
 
