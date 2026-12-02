@@ -8,6 +8,7 @@ import {
   Scene,
   Vector3,
   WebGLRenderer,
+  type WebXRManager,
   type Object3D,
 } from 'three'
 
@@ -67,6 +68,14 @@ export function createStudyXRSessionInit(requestHandTracking = true): XRSessionI
       ? ['hand-tracking', 'bounded-floor']
       : ['bounded-floor'],
   }
+}
+
+export function updateStudyXRInput(
+  input: Pick<XRInputManager, 'update'>, xr: WebXRManager,
+  deltaMilliseconds: number, timeMilliseconds: number,
+): void {
+  // The SDK expects seconds for both arguments and converts its pointer timestamps to milliseconds.
+  input.update(xr, deltaMilliseconds / 1000, timeMilliseconds / 1000)
 }
 
 const localOnlyVisualLoader: XRAssetLoader = {
@@ -227,7 +236,7 @@ export function createStudyXRRuntime(options: StudyXRRuntimeOptions): StudyXRRun
     lastTime = time
 
     desktopPointer.update()
-    input.update(renderer.xr, deltaMilliseconds / 1000, time)
+    updateStudyXRInput(input, renderer.xr, deltaMilliseconds, time)
 
     const nextInputSnapshot: XRInputModeSnapshot = {
       left: sourceMode(input.getPrimaryInputSource('left')),

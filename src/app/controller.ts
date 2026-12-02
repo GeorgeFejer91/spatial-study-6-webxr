@@ -139,6 +139,7 @@ export class StudyController {
   private controlEnabled = false
   private companionControls: CompanionControls | null = null
   private xrPresenting = false
+  private xrTransitionError = ''
   private blockStartInFlight = false
   private polar: PolarStatusProjection = disconnectedPolarStatus()
   private bridgeProjection: StudyBridgeProjection | null = null
@@ -337,6 +338,7 @@ export class StudyController {
 
   onXRStateChange(presenting: boolean): void {
     this.xrPresenting = presenting
+    this.xrTransitionError = ''
     this.shell.setXRPresenting(presenting)
     if (!presenting) this.onLiveXRInterrupted('live_stimulus_xr_ended')
     this.render()
@@ -348,11 +350,13 @@ export class StudyController {
   }
 
   async toggleXR(): Promise<void> {
+    const wasPresenting = this.xrPresenting
     try {
-      if (this.xrPresenting) await this.runtime.exitXR()
+      if (wasPresenting) await this.runtime.exitXR()
       else await this.runtime.enterXR()
     } catch (error) {
-      this.localMessage = error instanceof Error ? error.message : String(error)
+      if (this.xrPresenting !== wasPresenting) return
+      this.xrTransitionError = error instanceof Error ? error.message : String(error)
       this.render()
     }
   }
@@ -1495,7 +1499,7 @@ export class StudyController {
       pauseLabel: language === 'de' ? 'Medium pausieren' : 'Pause media',
       resumeLabel: language === 'de' ? 'Medium fortsetzen' : 'Resume media',
     })
-    const displayMessage = [this.localMessage, this.sensorMessage].filter(Boolean).join(' | ')
+    const displayMessage = [this.localMessage, this.sensorMessage, this.xrTransitionError].filter(Boolean).join(' | ')
     this.panelRenderer.render(this.state, {
       participantProgress: this.participantProgress,
       localMessage: displayMessage,

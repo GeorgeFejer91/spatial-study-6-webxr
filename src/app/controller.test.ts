@@ -405,6 +405,17 @@ afterEach(() => {
 })
 
 describe('StudyController runtime durability', () => {
+  it('clears a failed VR entry message once the user successfully enters VR', async () => {
+    const fixture = controllerFixture()
+    fixture.runtime.enterXR.mockRejectedValueOnce(new Error('The requested session requires user activation.'))
+    await fixture.controller.toggleXR()
+    expect(fixture.shell.setStatus).toHaveBeenLastCalledWith(expect.stringContaining('requires user activation'))
+
+    fixture.controller.onXRStateChange(true)
+    expect(fixture.shell.setXRPresenting).toHaveBeenLastCalledWith(true)
+    expect(fixture.shell.setStatus).toHaveBeenLastCalledWith(expect.not.stringContaining('requires user activation'))
+  })
+
   it.each(['DHS', 'SHD'] as const)('starts %s live visuals from the frozen block without playing the MP4', async (variant) => {
     const sensor = bridgeFake()
     const liveStimulus = { prepare: vi.fn(async () => {}), start: vi.fn(), pause: vi.fn(), dispose: vi.fn() }
