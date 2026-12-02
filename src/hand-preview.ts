@@ -6,9 +6,12 @@ import {
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { fitPanelButtons } from './companion/panel-text.ts'
 import { bindLiveHandMesh, type LiveHandState } from './xr/live-hand-mesh.ts'
+import { createHandSurfaceParticles } from './xr/hand-surface-particles.ts'
 import leftAsset from './xr/hand-preview-assets/left.glb?url'
 import rightAsset from './xr/hand-preview-assets/right.glb?url'
 import assetLicense from './xr/hand-preview-assets/LICENSE.md?url&no-inline'
+import leftAnchors from './xr/hand-preview-assets/left-anchors.json'
+import rightAnchors from './xr/hand-preview-assets/right-anchors.json'
 
 const canvas = document.querySelector<HTMLCanvasElement>('#preview-canvas')!
 const enter = document.querySelector<HTMLButtonElement>('#enter-vr')!
@@ -36,11 +39,15 @@ async function setup() {
   scene.add(light)
 
   const loader = new GLTFLoader()
-  const [left, right] = await Promise.all([leftAsset, rightAsset].map(async (url) => {
+  const [left, right] = await Promise.all([
+    { url: leftAsset, anchors: leftAnchors },
+    { url: rightAsset, anchors: rightAnchors },
+  ].map(async ({ url, anchors }) => {
     const { scene: model } = await loader.loadAsync(url)
     const hand = bindLiveHandMesh(model)
-    scene.add(model, hand.markers)
-    return hand
+    const particles = createHandSurfaceParticles(model, hand.mesh, anchors)
+    scene.add(model, hand.markers, particles.object)
+    return { ...hand, particles }
   }))
   const hands = { left, right }
 
@@ -105,9 +112,13 @@ async function setup() {
 
     states.left = hands.left.update(frame, leftSource, space)
     states.right = hands.right.update(frame, rightSource, space)
+    const previewMode = mode.value
+    const showParticles = previewMode === 'particles' || previewMode === 'particles-joints'
     for (const side of sides) {
-      hands[side].mesh.visible &&= mode.value !== 'joints'
-      hands[side].markers.visible &&= mode.value !== 'mesh'
+      const { mesh, markers, particles } = hands[side]
+      mesh.visible &&= previewMode === 'mesh' || previewMode === 'both'
+      markers.visible &&= previewMode === 'joints' || previewMode === 'both' || previewMode === 'particles-joints'
+      particles.update(showParticles && states[side] === 'tracked')
     }
     showTracking()
 
@@ -125,6 +136,7 @@ async function setup() {
   renderer.xr.addEventListener('sessionend', () => {
     for (const side of sides) {
       hands[side].reset()
+      hands[side].particles.update(false)
       states[side] = 'waiting'
     }
     hud.visible = false

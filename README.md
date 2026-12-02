@@ -287,9 +287,10 @@ exports, and the companion on the exact deployed revision.
 ## Live hand preview
 
 The standalone `hand-preview.html` route is for live hand mesh diagnostics.
-It requests articulated hand tracking and shows the two generic WebXR skins,
-optional joint axes, and separate tracking states for each hand. It does not
-open a study session or require the Sensor Bridge.
+It requests articulated hand tracking. Choose between the two generic WebXR
+skins, joint axes, and 1,024 static white particles fixed to each hand surface.
+Particles and diagnostic visuals follow the same live tracking state and hide
+independently when a hand is lost. No study session or Sensor Bridge is needed.
 
 ```console
 npm run build:hand-preview
@@ -297,10 +298,15 @@ npm run build:hand-preview
 
 Serve `dist-hand-preview/` with a browser-trusted HTTPS origin and open
 `hand-preview.html` in Quest Browser. Enable hand tracking, set the controllers
-down, choose **Mesh and joint axes**, and press **Enter VR**. Turn each wrist,
-make a fist and pinch, then take one hand out of view. Check that the other
-hand remains visible and the missing hand returns once it is tracked again.
-Exit and re-enter VR to check that tracking starts from a fresh session.
+down, choose **Static white particles**, and press **Enter VR**. Turn each wrist,
+make a fist and pinch, then take one hand out of view. Look for particles
+sliding off fingers or bunching when the skin bends. The other hand should
+remain visible and the missing hand should return once tracking resumes.
+Exit VR to switch to **Mesh and joint axes** for comparison.
+
+The anchor files store triangle offsets and barycentric weights for the pinned
+GLBs. Regenerate with `node tools/generate-hand-anchors.mjs` and check for drift
+with `npm run check:hand-anchors`. The white discs are diagnostic visuals.
 
 ## Hybrid Sensor Bridge implementation
 
