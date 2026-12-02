@@ -284,6 +284,67 @@ any study use, validate both DHS and SHD, both timing paths, controller and
 physical hand input, system keyboard behavior, audio playback, reload recovery,
 exports, and the companion on the exact deployed revision.
 
+## Live hand preview
+
+The standalone `hand-preview.html` route is for live hand mesh diagnostics.
+It requests articulated hand tracking. Choose between the two generic WebXR
+skins, joint axes, and 1,024 static white particles fixed to each hand surface.
+Particles and diagnostic visuals follow the same live tracking state and hide
+independently when a hand is lost. No study session or Sensor Bridge is needed.
+
+```console
+npm run build:hand-preview
+```
+
+Serve `dist-hand-preview/` with a browser-trusted HTTPS origin and open
+`hand-preview.html` in Quest Browser. Enable hand tracking, set the controllers
+down, choose **Static white particles**, and press **Enter VR**. Turn each wrist,
+make a fist and pinch, then take one hand out of view. Look for particles
+sliding off fingers or bunching when the skin bends. The other hand should
+remain visible and the missing hand should return once tracking resumes.
+Exit VR to switch to **Mesh and joint axes** for comparison.
+
+The anchor files store triangle offsets and barycentric weights for the pinned
+GLBs. The generator samples on the finger side of a rest-pose plane through the
+wrist joint, leaving the wrist end bare. Regenerate with
+`node tools/generate-hand-anchors.mjs` and check for drift with
+`npm run check:hand-anchors`. The white discs are diagnostic visuals.
+
+Select **Surface neighbors** to see example paths from the thumb (amber),
+index finger (teal), middle finger (pink), and wrist line (green). Paths are
+computed in the rest pose through triangles clipped at the wrist line. Each
+anchor chooses six nearby anchors by shortest surface path, and the graph
+keeps the union of those choices as undirected links. Pinch and make a fist
+to check that the paths stay on the same skin even as fingers approach each
+other. Regenerate after changing anchors with `node tools/generate-hand-neighbors.mjs`
+and verify with `npm run check:hand-neighbors`.
+
+Select **Kuramoto motion (diagnostic)** for color and small local displacements
+driven by independent oscillator fields on the two hand graphs. Motion pauses
+for a hand when tracking is lost. The HUD shows XR callback rate, p95 callback
+interval, and average CPU time for hand tracking and updates. Compare these
+readings with **Static white particles** using the same poses. The diagnostic
+preset uses its own frequencies and coupling, separate from study profiles.
+
+## Live diagnostic study blocks
+
+To exercise the real block flow with live visuals, launch this WebXR build
+through the authenticated Sensor Bridge with `?stimulus=live-diagnostic`
+in the study URL. Choose 10-second timing and a synthetic manual ID. Both
+variants draw tracked hands and an icosphere. DHS animates the hands and SHD
+animates the icosphere. The frozen condition selects one of four diagnostic
+presets. The block keeps its assigned guided audio and its ECG recording job.
+
+Begin assessment requires both tracked hands and the usual recorder preflight.
+The renderer logs `live_first_frame` once all three particle carriers draw in
+the same XR frame. The receipt includes the block attempt, condition, roles,
+profile, and browser audio schedule. This measures a browser draw callback.
+If the draw is missing or hand tracking drops for a second, the block enters
+technical hold. Relaunch the live diagnostic route to recover the unfinished
+block with a new attempt. The route has a separate IndexedDB database and
+remains participant-ineligible. The default route continues to play its
+assigned placeholder video.
+
 ## Hybrid Sensor Bridge implementation
 
 The implemented host-side slice and its exact limitations are documented in

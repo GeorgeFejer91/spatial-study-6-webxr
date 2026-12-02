@@ -129,6 +129,7 @@ export interface StudyPanelRenderContext {
   polar?: PolarStatusProjection
   recordingSessionReady?: boolean
   startPreflightReady?: boolean
+  liveDiagnosticStimulus?: boolean
 }
 
 export class StudyPanelRenderer {
@@ -229,7 +230,7 @@ export class StudyPanelRenderer {
         )
         break
       case 'block_ready':
-        this.renderBlockReady(state, language, context.startPreflightReady ?? true)
+        this.renderBlockReady(state, language, context.startPreflightReady ?? true, context.liveDiagnosticStimulus ?? false)
         break
       case 'self_assessment_manikin':
         this.renderSam(state, language)
@@ -244,7 +245,9 @@ export class StudyPanelRenderer {
         this.renderHand(state, language)
         break
       case 'technical_hold':
-        this.panel.replaceBody(paragraph(studyText(language, 'technical_hold.body'), { size: 28 }))
+        this.panel.replaceBody(paragraph(studyText(language,
+          context.liveDiagnosticStimulus && state.technicalHoldReason?.startsWith('live_stimulus_')
+            ? 'technical_hold.live_body' : 'technical_hold.body'), { size: 28 }))
         break
       case 'aborted':
         this.renderAborted(language)
@@ -1057,6 +1060,7 @@ export class StudyPanelRenderer {
     state: ExperimentState,
     language: LanguageCode,
     startPreflightReady: boolean,
+    liveDiagnosticStimulus: boolean,
   ): void {
     const block = state.blocks[state.currentBlockIndex]
     if (!block) return
@@ -1092,13 +1096,13 @@ export class StudyPanelRenderer {
       ),
       paragraph(
         formatStudyText(language, 'block.media', {
-          media: block.mediaId,
+          media: liveDiagnosticStimulus ? studyText(language, 'block.live_media') : block.mediaId,
           audio: block.audioVariantId,
           duration: state.configuration?.timingMode === 'clipped' ? '10 s' : '5 min',
         }),
         { size: 21, color: STUDY_UI_COLORS.textMuted },
       ),
-      paragraph(studyText(language, 'block.instructions'), { size: 22 }),
+      paragraph(studyText(language, liveDiagnosticStimulus ? 'block.live_instructions' : 'block.instructions'), { size: 22 }),
       warning,
       start.root,
     )

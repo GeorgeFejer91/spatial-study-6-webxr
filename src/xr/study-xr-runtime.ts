@@ -8,6 +8,7 @@ import {
   Scene,
   Vector3,
   WebGLRenderer,
+  type WebXRManager,
   type Object3D,
 } from 'three'
 
@@ -41,6 +42,8 @@ export interface StudyXRFrameContext {
   time: number
   deltaSeconds: number
   presenting: boolean
+  frame: XRFrame | null
+  referenceSpace: XRReferenceSpace | null
 }
 
 export interface StudyXRRuntimeOptions {
@@ -54,6 +57,7 @@ export interface StudyXRRuntimeOptions {
   requestHandTracking?: boolean
   onFrame?: (context: StudyXRFrameContext) => void
   onXRStateChange?: (presenting: boolean) => void
+  onXRHidden?: () => void
   onInputModeChange?: (snapshot: XRInputModeSnapshot) => void
 }
 
@@ -64,6 +68,14 @@ export function createStudyXRSessionInit(requestHandTracking = true): XRSessionI
       ? ['hand-tracking', 'bounded-floor']
       : ['bounded-floor'],
   }
+}
+
+export function updateStudyXRInput(
+  input: Pick<XRInputManager, 'update'>, xr: WebXRManager,
+  deltaMilliseconds: number, timeMilliseconds: number,
+): void {
+  // The SDK expects seconds for both arguments and converts its pointer timestamps to milliseconds.
+  input.update(xr, deltaMilliseconds / 1000, timeMilliseconds / 1000)
 }
 
 const localOnlyVisualLoader: XRAssetLoader = {
@@ -218,13 +230,13 @@ export function createStudyXRRuntime(options: StudyXRRuntimeOptions): StudyXRRun
     options.onXRStateChange?.(false)
   })
 
-  renderer.setAnimationLoop((time) => {
+  renderer.setAnimationLoop((time, frame) => {
     const deltaMilliseconds =
       lastTime === undefined ? 0 : Math.min(100, Math.max(0, time - lastTime))
     lastTime = time
 
     desktopPointer.update()
-    input.update(renderer.xr, deltaMilliseconds / 1000, time)
+    updateStudyXRInput(input, renderer.xr, deltaMilliseconds, time)
 
     const nextInputSnapshot: XRInputModeSnapshot = {
       left: sourceMode(input.getPrimaryInputSource('left')),
@@ -262,6 +274,8 @@ export function createStudyXRRuntime(options: StudyXRRuntimeOptions): StudyXRRun
       time,
       deltaSeconds: deltaMilliseconds / 1000,
       presenting: renderer.xr.isPresenting,
+      frame: frame ?? null,
+      referenceSpace: renderer.xr.getReferenceSpace(),
     })
     renderer.render(scene, camera)
   })
@@ -286,6 +300,9 @@ export function createStudyXRRuntime(options: StudyXRRuntimeOptions): StudyXRRun
       'immersive-vr',
       createStudyXRSessionInit(options.requestHandTracking !== false),
     )
+    session.addEventListener('visibilitychange', () => {
+      if (session.visibilityState === 'hidden') options.onXRHidden?.()
+    })
     try {
       await renderer.xr.setSession(session)
     } catch (error) {

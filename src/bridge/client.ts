@@ -405,13 +405,13 @@ export class StudyBridgeClient {
   }
 
   verifyRecordingArtifact(
-    plan: BridgeRecordingJobPlan,
+    { sessionId, webxrRevision, jobId, artifactStem }: BridgeRecordingJobPlan,
     targetStage: BridgeReceiptStage = 'observed',
   ): Promise<BridgeCommandResult> {
     return this.command(
-      { action: 'verify_recording_artifact', ...plan },
+      { action: 'verify_recording_artifact', sessionId, webxrRevision, jobId, artifactStem },
       targetStage,
-      plan.sessionId,
+      sessionId,
     )
   }
 

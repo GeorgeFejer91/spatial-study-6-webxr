@@ -6,6 +6,13 @@ license. Exact dependency versions are locked by `package-lock.json`.
 
 ## Study assets
 
+The live hand preview includes the two unmodified WebXR Input Profiles
+`generic-hand` GLBs from
+[commit c5356912](https://github.com/immersive-web/webxr-input-profiles/tree/c5356912d0c3bc43c6db8aa3926d8951a7716449/packages/assets/profiles/generic-hand).
+They are distributed under the [assets package MIT license](src/xr/hand-preview-assets/LICENSE.md).
+The left file SHA-256 is `bc67783144944ea1cda54d9247885825ea5fb9d4651469fe7d00be517a5c2b87`.
+The right file SHA-256 is `291790c14f7f88a7f9bd35330c47392ed8e8d395ae6728f4bb7089f1bc1f2b96`.
+
 ### Self-Assessment Manikin pictographs
 
 The 18 SAM valence/arousal PNGs in `public/assets/sam/` are distributed under

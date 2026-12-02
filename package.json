@@ -8,6 +8,9 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build && node tools/build-release-manifest.mjs",
+    "build:hand-preview": "tsc && vite build --mode hand-preview --outDir dist-hand-preview",
+    "check:hand-anchors": "node tools/generate-hand-anchors.mjs --check",
+    "check:hand-neighbors": "node tools/generate-hand-neighbors.mjs --check",
     "manifest:release": "node tools/build-release-manifest.mjs",
     "preview": "vite preview",
     "test": "vitest",
@@ -15,7 +18,7 @@
     "test:e2e": "playwright test",
     "qualify:quest-companion": "node tools/qualify-quest-companion.mjs",
     "check:qualification-harness": "node --check tools/qualify-quest-companion.mjs",
-    "check": "npm run test:run && npm run check:qualification-harness && npm run build"
+    "check": "npm run test:run && npm run check:hand-anchors && npm run check:hand-neighbors && npm run check:qualification-harness && npm run build"
   },
   "devDependencies": {
     "@playwright/test": "1.62.1",

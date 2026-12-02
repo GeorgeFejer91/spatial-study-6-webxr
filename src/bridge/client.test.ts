@@ -414,6 +414,33 @@ describe('StudyBridgeClient sensor-recorder semantics', () => {
     })
   })
 
+  it('verifies a completed recording using the timed plan without leaking duration onto the wire', async () => {
+    const { client, transport, common } = fixture()
+    await client.connect()
+    transport.receive(hello(common))
+    transport.receive(snapshot(common, acquisitionSnapshotPayload()))
+    const plan = {
+      sessionId: 'session-1',
+      webxrRevision: 8,
+      jobId: 'ecg-attempt-1',
+      artifactStem: 'ecg_HC_HE_block_1',
+    }
+
+    const send = vi.spyOn(transport, 'send').mockImplementation((command) => {
+      transport.receive(receipt(common, command.messageId, {
+        stage: 'observed',
+        outcome: 'recording_artifact_verified',
+      }))
+    })
+    const timedPlan = { ...plan, durationMs: 10_000 }
+    await expect(client.verifyRecordingArtifact(timedPlan)).resolves.toMatchObject({
+      accepted: true,
+      code: 'recording_artifact_verified',
+    })
+    expect(send.mock.calls[0]?.[0].payload).toEqual({ action: 'verify_recording_artifact', ...plan })
+    expect(send.mock.calls[0]?.[0].sessionId).toBe(plan.sessionId)
+    client.close()
+  })
   it('returns separate observed-start and durable-finish confirmations for a timed job', async () => {
     const { client, transport, common } = fixture()
     await client.connect()
