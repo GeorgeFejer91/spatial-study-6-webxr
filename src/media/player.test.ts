@@ -111,6 +111,26 @@ describe('captureAudioClockEvidence', () => {
 })
 
 describe('StudyMediaPlayer Web Audio provider', () => {
+  it('calls the default browser fetch with the Window receiver', async () => {
+    const context = new FakeAudioContext()
+    const browserFetch = vi.fn(function (this: unknown): Promise<Response> {
+      if (this !== globalThis) throw new TypeError('Illegal invocation')
+      return audioResponse()
+    })
+    vi.stubGlobal('fetch', browserFetch)
+    const player = new StudyMediaPlayer({
+      createAudioContext: () => context as unknown as AudioContext,
+    })
+
+    try {
+      await expect(player.prepare({ videoFile: null, audioFile: 'guidance.mp3', durationMs: 10_000 }))
+        .resolves.toMatchObject({ decodedAudioDurationMs: 20_000 })
+      expect(browserFetch).toHaveBeenCalledOnce()
+    } finally {
+      player.dispose()
+      vi.unstubAllGlobals()
+    }
+  })
   it('schedules guided audio for a live visual assignment without requesting or playing video', async () => {
     const context = new FakeAudioContext()
     const effects = vi.fn()

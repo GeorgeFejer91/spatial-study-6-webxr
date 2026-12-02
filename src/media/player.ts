@@ -267,7 +267,7 @@ export class StudyMediaPlayer implements StimulusProvider {
   constructor(options: StudyMediaPlayerOptions = {}) {
     this.options = options
     this.createAudioContext = options.createAudioContext ?? createDefaultAudioContext
-    this.fetchAudio = options.fetchAudio ?? fetch
+    this.fetchAudio = options.fetchAudio ?? ((input, init) => globalThis.fetch(input, init))
     this.performanceNow = options.performanceNow ?? (() => performance.now())
     this.minimumScheduleLeadMs = Math.max(5, options.minimumScheduleLeadMs ?? 25)
     this.defaultMaxLatenessMs = Math.max(0, options.defaultMaxLatenessMs ?? 50)
