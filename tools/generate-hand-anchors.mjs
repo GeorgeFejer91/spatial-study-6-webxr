@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
-import { Plane, SkinnedMesh, Triangle, Vector3 } from 'three'
+import { SkinnedMesh, Triangle, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { getHandWristPlane } from './hand-wrist-plane.mjs'
 
 const particleCount = 1024
 const candidateCount = 8192
@@ -92,14 +93,7 @@ for (const side of ['left', 'right']) {
   scene.traverse((object) => { if (object instanceof SkinnedMesh) meshes.push(object) })
   if (meshes.length !== 1) throw new Error(`Expected one ${side} skin.`)
   const [mesh] = meshes
-  const wrist = mesh.skeleton.getBoneByName('wrist')
-  const middleKnuckle = mesh.skeleton.getBoneByName('middle-finger-phalanx-proximal')
-  if (!wrist || !middleKnuckle) throw new Error(`Missing ${side} wrist or middle-finger joint.`)
-  const wristPosition = mesh.worldToLocal(wrist.getWorldPosition(new Vector3()))
-  const knucklePosition = mesh.worldToLocal(middleKnuckle.getWorldPosition(new Vector3()))
-  const towardFingers = knucklePosition.sub(wristPosition).normalize()
-  const wristPlane = new Plane().setFromNormalAndCoplanarPoint(towardFingers, wristPosition)
-  const anchors = sampleSurface(mesh.geometry, wristPlane)
+  const anchors = sampleSurface(mesh.geometry, getHandWristPlane(mesh))
   const meshSha256 = createHash('sha256').update(bytes).digest('hex')
   const output = '{\n  "meshSha256": "' + meshSha256 + '",\n  "anchors": [\n' +
     anchors.map((row) => '    ' + JSON.stringify(row)).join(',\n') + '\n  ]\n}\n'

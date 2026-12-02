@@ -310,6 +310,15 @@ wrist joint, leaving the wrist end bare. Regenerate with
 `node tools/generate-hand-anchors.mjs` and check for drift with
 `npm run check:hand-anchors`. The white discs are diagnostic visuals.
 
+Select **Surface neighbors** to see example paths from the thumb (amber),
+index finger (teal), middle finger (pink), and wrist line (green). Paths are
+computed in the rest pose through triangles clipped at the wrist line. Each
+anchor chooses six nearby anchors by shortest surface path, and the graph
+keeps the union of those choices as undirected links. Pinch and make a fist
+to check that the paths stay on the same skin even as fingers approach each
+other. Regenerate after changing anchors with `node tools/generate-hand-neighbors.mjs`
+and verify with `npm run check:hand-neighbors`.
+
 ## Hybrid Sensor Bridge implementation
 
 The implemented host-side slice and its exact limitations are documented in

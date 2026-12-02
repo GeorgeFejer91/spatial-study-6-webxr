@@ -7,11 +7,14 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { fitPanelButtons } from './companion/panel-text.ts'
 import { bindLiveHandMesh, type LiveHandState } from './xr/live-hand-mesh.ts'
 import { createHandSurfaceParticles } from './xr/hand-surface-particles.ts'
+import { createHandNeighborOverlay } from './xr/hand-surface-neighbors.ts'
 import leftAsset from './xr/hand-preview-assets/left.glb?url'
 import rightAsset from './xr/hand-preview-assets/right.glb?url'
 import assetLicense from './xr/hand-preview-assets/LICENSE.md?url&no-inline'
 import leftAnchors from './xr/hand-preview-assets/left-anchors.json'
 import rightAnchors from './xr/hand-preview-assets/right-anchors.json'
+import { probePoints as leftProbePoints, probeSegments as leftProbeSegments } from './xr/hand-preview-assets/left-neighbors.json'
+import { probePoints as rightProbePoints, probeSegments as rightProbeSegments } from './xr/hand-preview-assets/right-neighbors.json'
 
 const canvas = document.querySelector<HTMLCanvasElement>('#preview-canvas')!
 const enter = document.querySelector<HTMLButtonElement>('#enter-vr')!
@@ -40,14 +43,15 @@ async function setup() {
 
   const loader = new GLTFLoader()
   const [left, right] = await Promise.all([
-    { url: leftAsset, anchors: leftAnchors },
-    { url: rightAsset, anchors: rightAnchors },
-  ].map(async ({ url, anchors }) => {
+    { url: leftAsset, anchors: leftAnchors, neighbors: { probePoints: leftProbePoints, probeSegments: leftProbeSegments } },
+    { url: rightAsset, anchors: rightAnchors, neighbors: { probePoints: rightProbePoints, probeSegments: rightProbeSegments } },
+  ].map(async ({ url, anchors, neighbors }) => {
     const { scene: model } = await loader.loadAsync(url)
     const hand = bindLiveHandMesh(model)
     const particles = createHandSurfaceParticles(model, hand.mesh, anchors)
-    scene.add(model, hand.markers, particles.object)
-    return { ...hand, particles }
+    const graph = createHandNeighborOverlay(model, hand.mesh, neighbors)
+    scene.add(model, hand.markers, particles.object, graph.lines, graph.markers)
+    return { ...hand, particles, graph }
   }))
   const hands = { left, right }
 
@@ -113,12 +117,15 @@ async function setup() {
     states.left = hands.left.update(frame, leftSource, space)
     states.right = hands.right.update(frame, rightSource, space)
     const previewMode = mode.value
-    const showParticles = previewMode === 'particles' || previewMode === 'particles-joints'
+    const showNeighbors = previewMode === 'surface-neighbors'
+    const showParticles = showNeighbors || previewMode === 'particles' || previewMode === 'particles-joints'
     for (const side of sides) {
-      const { mesh, markers, particles } = hands[side]
+      const { mesh, markers, particles, graph } = hands[side]
+      const tracked = states[side] === 'tracked'
       mesh.visible &&= previewMode === 'mesh' || previewMode === 'both'
       markers.visible &&= previewMode === 'joints' || previewMode === 'both' || previewMode === 'particles-joints'
-      particles.update(showParticles && states[side] === 'tracked')
+      particles.update(showParticles && tracked)
+      graph.update(showNeighbors && tracked)
     }
     showTracking()
 
@@ -137,6 +144,7 @@ async function setup() {
     for (const side of sides) {
       hands[side].reset()
       hands[side].particles.update(false)
+      hands[side].graph.update(false)
       states[side] = 'waiting'
     }
     hud.visible = false

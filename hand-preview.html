@@ -17,6 +17,7 @@
         <label for="view-mode">Show</label>
         <select id="view-mode">
           <option value="particles">Static white particles</option>
+          <option value="surface-neighbors">Surface neighbors</option>
           <option value="particles-joints">Particles and joint axes</option>
           <option value="both">Mesh and joint axes</option>
           <option value="mesh">Mesh only</option>
@@ -26,7 +27,7 @@
       <p id="preview-status" role="status">Loading both hand models…</p>
       <p id="tracking-status">Left: waiting · Right: waiting</p>
       <canvas id="preview-canvas" aria-label="Live hand tracking view"></canvas>
-      <p class="note">Try wrist turns, fists and pinches. Check that the particles follow the hand and disappear when tracking is lost.</p>
+      <p class="note">Try wrist turns, fists and pinches. In Surface neighbors, look for colored paths at three fingertips and the wrist line.</p>
       <a id="model-license" download="webxr-hand-assets-MIT.md">Hand model license</a>
     </main>
     <script type="module" src="/src/hand-preview.ts"></script>
