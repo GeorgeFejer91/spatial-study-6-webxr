@@ -11,6 +11,7 @@ import { StudyMediaPlayer } from './media/player.ts'
 import { isVerifiedPackagedPwa } from './pwa/immersive-launch.ts'
 import { createBrowserStudyShell, SpatialStudyPanel } from './ui/index.ts'
 import { createStudyXRRuntime } from './xr/index.ts'
+import { createLiveStudyStimulus } from './xr/live-study-stimulus.ts'
 import type { StudyXRRuntime } from './xr/study-xr-runtime.ts'
 
 const app = document.querySelector<HTMLElement>('#app')
@@ -20,8 +21,8 @@ app.replaceChildren()
 // WebXR always owns the experiment reducer. The deployed route additionally
 // requires the native sensor recorder; disabling it is an explicit
 // participant-ineligible questionnaire/UI rehearsal.
-const sensorDisabledRehearsal =
-  new URLSearchParams(window.location.search).get('sensor') === 'disabled-rehearsal'
+const query = new URLSearchParams(window.location.search)
+const sensorDisabledRehearsal = query.get('sensor') === 'disabled-rehearsal'
 
 const shell = createBrowserStudyShell(app)
 let runtime: StudyXRRuntime
@@ -31,6 +32,11 @@ const panel = new SpatialStudyPanel({
 })
 let controller: StudyController | undefined
 let liveActions: StudyPanelActions | undefined
+const liveStimulus = query.get('stimulus') === 'live-diagnostic'
+  ? createLiveStudyStimulus({
+    onFirstFrame: (receipt) => controller?.onLiveStimulusFrame(receipt),
+    onFault: (attemptId, reason) => controller?.onLiveStimulusFault(attemptId, reason),
+  }) : undefined
 
 const media = new StudyMediaPlayer({
   onEnded: (snapshot) => controller?.onMediaEnded(snapshot),
@@ -41,8 +47,12 @@ const media = new StudyMediaPlayer({
 const sceneRoot = new StudySceneRoot(panel, media)
 runtime = createStudyXRRuntime({
   canvas: shell.canvas,
-  onFrame: ({ time }) => controller?.onFrame(time),
+  onFrame: ({ time, frame, referenceSpace }) => {
+    controller?.onFrame(time)
+    liveStimulus?.frame(time, frame, referenceSpace)
+  },
   onXRStateChange: (presenting) => controller?.onXRStateChange(presenting),
+  onXRHidden: () => controller?.onLiveXRInterrupted('live_stimulus_xr_hidden'),
   onInputModeChange: ({ left, right }) => {
     if (left !== 'none' || right !== 'none') {
       shell.setStatus(`XR input · left ${left} · right ${right}`)
@@ -50,6 +60,7 @@ runtime = createStudyXRRuntime({
   },
 })
 runtime.attachUiRoot(sceneRoot, true)
+if (liveStimulus) runtime.scene.add(liveStimulus.root)
 
 const actionProxy: StudyPanelActions = {
   configure: (value) => liveActions?.configure(value),
@@ -73,6 +84,7 @@ controller = new StudyController({
   runtime,
   media,
   panelRenderer,
+  liveStimulus,
   ...(sensorDisabledRehearsal ? {} : { bridge: createDefaultStudyBridgeClient() }),
 })
 liveActions = controller.createPanelActions()

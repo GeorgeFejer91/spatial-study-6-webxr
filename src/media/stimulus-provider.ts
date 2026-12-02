@@ -1,7 +1,9 @@
 export const PLACEHOLDER_STIMULUS_PROVIDER_ID = 'placeholder.v1' as const
+export const GUIDED_AUDIO_PROVIDER_ID = 'guided-audio.v1' as const
+type MediaProviderId = typeof PLACEHOLDER_STIMULUS_PROVIDER_ID | typeof GUIDED_AUDIO_PROVIDER_ID
 
 export interface StimulusAssignment {
-  videoFile: string
+  videoFile: string | null
   audioFile: string
   durationMs: number
 }
@@ -74,7 +76,7 @@ export interface StimulusSnapshot {
 }
 
 export interface StimulusPreparationReceipt {
-  providerId: typeof PLACEHOLDER_STIMULUS_PROVIDER_ID
+  providerId: MediaProviderId
   assignment: StimulusAssignment
   preparedAtPerformanceMs: number
   decodedAudioDurationMs: number
@@ -92,7 +94,7 @@ export interface StimulusStartRequest {
 }
 
 export interface StimulusStartReceipt {
-  providerId: typeof PLACEHOLDER_STIMULUS_PROVIDER_ID
+  providerId: MediaProviderId
   barrierId: string | null
   requestedStartAtPerformanceMs: number
   scheduledStartAtPerformanceMs: number
@@ -107,14 +109,14 @@ export interface StimulusStartReceipt {
 
 export type StimulusEffectReceipt =
   | {
-      providerId: typeof PLACEHOLDER_STIMULUS_PROVIDER_ID
+      providerId: MediaProviderId
       effect: 'audio_scheduled'
       barrierId: string | null
       observedAtPerformanceMs: number
       start: StimulusStartReceipt
     }
   | {
-      providerId: typeof PLACEHOLDER_STIMULUS_PROVIDER_ID
+      providerId: MediaProviderId
       effect: 'video_first_frame'
       barrierId: string | null
       observedAtPerformanceMs: number
@@ -123,7 +125,7 @@ export type StimulusEffectReceipt =
       evidenceScope: 'browser-video-frame-callback'
     }
   | {
-      providerId: typeof PLACEHOLDER_STIMULUS_PROVIDER_ID
+      providerId: MediaProviderId
       effect: 'playback_ended'
       barrierId: string | null
       observedAtPerformanceMs: number
@@ -131,7 +133,7 @@ export type StimulusEffectReceipt =
     }
 
 export interface StimulusProvider {
-  readonly providerId: typeof PLACEHOLDER_STIMULUS_PROVIDER_ID
+  readonly providerId: MediaProviderId
   prepare(assignment: StimulusAssignment, positionMs?: number): Promise<StimulusPreparationReceipt>
   scheduleStart(request?: StimulusStartRequest): Promise<StimulusStartReceipt>
   pause(): StimulusSnapshot

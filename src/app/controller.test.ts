@@ -18,6 +18,7 @@ vi.mock('./companion-controls.ts', () => ({
 }))
 
 import type { StudyMediaPlayer, StudyMediaSnapshot } from '../media/player.ts'
+import type { LiveStimulusFrameReceipt, StudyLiveStimulus } from '../media/live-stimulus-contract.ts'
 import type { StimulusEffectReceipt } from '../media/stimulus-provider.ts'
 import {
   FakeStudyBridgeTransport,
@@ -82,11 +83,11 @@ function acceptedState(state: ExperimentState, action: StudyAction): ExperimentS
   return result.state
 }
 
-function blockReadyState(): ExperimentState {
+function blockReadyState(variant: 'DHS' | 'SHD' = 'DHS'): ExperimentState {
   let state = createInitialExperimentState()
   state = acceptedState(state, {
     type: 'configure',
-    configuration: { variantId: 'DHS', languageCode: 'en', timingMode: 'clipped' },
+    configuration: { variantId: variant, languageCode: 'en', timingMode: 'clipped' },
   })
   state = acceptedState(state, { type: 'set_participant_id', participantId: 'PH1' })
   state = acceptedState(state, {
@@ -334,6 +335,10 @@ function mediaFake() {
       snapshot = { ...snapshot, phase: 'playing' }
       return snapshot
     }),
+    scheduleStart: vi.fn(async (request: { barrierId: string }) => {
+      snapshot = { ...snapshot, phase: 'playing' }
+      return { barrierId: request.barrierId, scheduledStartAtPerformanceMs: 125 }
+    }),
     pause: vi.fn(() => {
       snapshot = { ...snapshot, phase: 'paused' }
       return snapshot
@@ -345,7 +350,7 @@ function mediaFake() {
   }
 }
 
-function controllerFixture(bridge?: StudyBridgeClient) {
+function controllerFixture(bridge?: StudyBridgeClient, liveStimulus?: StudyLiveStimulus) {
   const shell = {
     canvas: document.createElement('canvas'),
     companionSlot: document.createElement('div'),
@@ -371,6 +376,7 @@ function controllerFixture(bridge?: StudyBridgeClient) {
     media: media as unknown as StudyMediaPlayer,
     panelRenderer: panelRenderer as unknown as StudyPanelRenderer,
     bridge,
+    liveStimulus,
   })
   return { controller, internals: controller as unknown as ControllerInternals, shell, runtime, media, panelRenderer }
 }
@@ -399,6 +405,104 @@ afterEach(() => {
 })
 
 describe('StudyController runtime durability', () => {
+  it.each(['DHS', 'SHD'] as const)('starts %s live visuals from the frozen block without playing the MP4', async (variant) => {
+    const sensor = bridgeFake()
+    const liveStimulus = { prepare: vi.fn(async () => {}), start: vi.fn(), pause: vi.fn(), dispose: vi.fn() }
+    const fixture = controllerFixture(sensor.bridge, liveStimulus)
+    const state = blockReadyState(variant)
+    const block = state.blocks[0]
+    const database = databaseFake()
+    fixture.internals.state = state
+    fixture.internals.database = database as unknown as StudyDatabase
+    fixture.internals.durableRevision = 0
+    setReadyBridgeProjection(fixture.internals)
+
+    await expect(fixture.internals.startBlock()).resolves.toBe(true)
+    expect(liveStimulus.prepare).toHaveBeenCalledWith({
+      variantId: variant, conditionId: block.conditionId, attemptId: block.attemptId, blockOrder: block.blockOrder,
+    })
+    expect(fixture.media.load).toHaveBeenCalledWith({ videoFile: null, audioFile: block.audioFile, durationMs: 10_000 }, 0)
+    expect(liveStimulus.prepare.mock.invocationCallOrder[0]).toBeLessThan(sensor.recordFor.mock.invocationCallOrder[0])
+    expect(liveStimulus.start).toHaveBeenCalledWith(expect.objectContaining({ barrierId: `${block.attemptId}:start` }))
+
+    fixture.controller.onLiveStimulusFrame({
+      attemptId: 'stale-attempt', variantId: variant, conditionId: block.conditionId,
+    } as LiveStimulusFrameReceipt)
+    await fixture.internals.completeMedia({ phase: 'ended', positionMs: 10_000, durationMs: 10_000, assignment: null, error: null })
+    expect(fixture.internals.state.page).toBe('technical_hold')
+    expect(database.appendEvent).not.toHaveBeenCalledWith(state.sessionId, 'stimulus_effect_observed',
+      expect.objectContaining({ receipt: expect.objectContaining({ attemptId: 'stale-attempt' }) }))
+  })
+
+  it('uses the existing pause, resume, and ECG close path after verifying a live frame', async () => {
+    const sensor = bridgeFake()
+    const liveStimulus = { prepare: vi.fn(async () => {}), start: vi.fn(), pause: vi.fn(), dispose: vi.fn() }
+    const fixture = controllerFixture(sensor.bridge, liveStimulus)
+    const state = blockReadyState('SHD')
+    const block = state.blocks[0]
+    const database = databaseFake()
+    fixture.internals.state = state
+    fixture.internals.database = database as unknown as StudyDatabase
+    fixture.internals.durableRevision = 0
+    fixture.internals.controlEnabled = true
+    setReadyBridgeProjection(fixture.internals)
+
+    await expect(fixture.internals.startBlock()).resolves.toBe(true)
+    const frameReceipt: LiveStimulusFrameReceipt = {
+      providerId: 'live-particles-diagnostic.v1', effect: 'live_first_frame',
+      evidenceScope: 'webxr-renderer-draw-callback', attemptId: block.attemptId,
+      blockOrder: block.blockOrder, variantId: 'SHD', conditionId: block.conditionId,
+      profileId: `diagnostic.${block.conditionId.toLowerCase()}.v1`, barrierId: `${block.attemptId}:start`,
+      roles: { hands: 'static', icosphere: 'dynamic' },
+      scheduledAudioStartAtPerformanceMs: 125, observedAtPerformanceMs: 132, xrFrameTimeMs: 130,
+    }
+    fixture.controller.onLiveStimulusFrame(frameReceipt)
+    expect(database.appendEvent).toHaveBeenCalledWith(state.sessionId, 'stimulus_effect_observed',
+      expect.objectContaining({ receipt: expect.objectContaining({ attemptId: block.attemptId, effect: 'live_first_frame' }) }))
+
+    const pause = await fixture.internals.handleRemoteCommand({ name: 'pause_media', args: {} }, fixture.internals.state.revision)
+    expect(pause.accepted).toBe(true)
+    expect(liveStimulus.pause).toHaveBeenCalled()
+    const resume = await fixture.internals.handleRemoteCommand({ name: 'resume_media', args: {} }, fixture.internals.state.revision)
+    expect(resume.accepted).toBe(true)
+    expect(liveStimulus.prepare).toHaveBeenCalledOnce()
+    expect(liveStimulus.start).toHaveBeenLastCalledWith(expect.objectContaining({ barrierId: expect.stringContaining(':resume:') }))
+
+    const resumeRequest = fixture.media.scheduleStart.mock.lastCall?.[0]
+    fixture.controller.onLiveStimulusFrame({ ...frameReceipt, barrierId: resumeRequest!.barrierId })
+
+    await fixture.internals.completeMedia({ phase: 'ended', positionMs: 10_000, durationMs: 10_000, assignment: null, error: null })
+    expect(fixture.internals.state.page).toBe('self_assessment_manikin')
+    expect(sensor.recordExperimentMarker).toHaveBeenCalledWith(expect.objectContaining({ eventType: 'media_ended' }), 'persisted')
+  })
+
+  it('recovers a held live block into a new attempt in the diagnostic database', async () => {
+    const liveStimulus = { prepare: vi.fn(async () => {}), start: vi.fn(), pause: vi.fn(), dispose: vi.fn() }
+    const fixture = controllerFixture(undefined, liveStimulus)
+    expect(fixture.internals.state.eligibilityBlockers).toContain('synthetic_live_diagnostic_stimulus')
+    expect(fixture.internals.state.participantDataEligible).toBe(false)
+    let held = acceptedState(blockReadyState('SHD'), { type: 'start_block', startedAtUtc: '2026-08-29T10:05:00.000Z' })
+    held = acceptedState(held, { type: 'enter_technical_hold', reason: 'live_stimulus_tracking_lost' })
+    const original = held.blocks[0]
+    const database = databaseFake({
+      recoverActiveSession: vi.fn(async () => ({
+        header: { sessionId: held.sessionId, participantId: held.participantId, latestRevision: held.revision },
+        revision: { state: held },
+      })),
+    })
+    const open = vi.spyOn(StudyDatabase, 'open').mockResolvedValue(database as unknown as StudyDatabase)
+
+    await fixture.controller.initialize()
+
+    expect(open).toHaveBeenCalledWith('spatial-study-6-webxr-live-diagnostic')
+    expect(fixture.internals.state.page).toBe('block_ready')
+    expect(fixture.internals.state.blocks[0]).toMatchObject({ conditionId: original.conditionId, audioFile: original.audioFile })
+    expect(fixture.internals.state.blocks[0].attemptId).not.toBe(original.attemptId)
+    expect(database.appendEvent).toHaveBeenCalledWith(held.sessionId, 'block_attempt_archived_for_repeat',
+      expect.objectContaining({ archivedAttemptId: original.attemptId }))
+    expect(liveStimulus.start).not.toHaveBeenCalled()
+  })
+
   it('carries a companion start through WebXR into the timed recorder and projects the receipt outward', async () => {
     const sensor = bridgeFake()
     const fixture = controllerFixture(sensor.bridge)

@@ -28,7 +28,6 @@ import {
 const BASE_ELIGIBILITY_BLOCKERS = [
   "no_live_hand_or_polar_evidence",
   "participant_release_not_accepted",
-  "synthetic_placeholder_stimulus",
   "webxr_incubator_test_route",
 ] as const
 
@@ -79,7 +78,7 @@ export type StudyAction =
   | { type: "enter_technical_hold"; reason: string }
   | { type: "abort_session"; reason: string; abortedAtUtc: string }
 
-export function createInitialExperimentState(): ExperimentState {
+export function createInitialExperimentState(stimulus: 'placeholder-video' | 'live-diagnostic' = 'placeholder-video'): ExperimentState {
   return {
     schema: WEB_SESSION_SCHEMA,
     protocolVersion: STUDY_PROTOCOL_VERSION,
@@ -87,7 +86,11 @@ export function createInitialExperimentState(): ExperimentState {
     route: "webxr_incubator",
     testRoute: true,
     participantDataEligible: false,
-    eligibilityBlockers: [...BASE_ELIGIBILITY_BLOCKERS, "session_incomplete"].sort(),
+    eligibilityBlockers: [
+      ...BASE_ELIGIBILITY_BLOCKERS,
+      stimulus === 'live-diagnostic' ? 'synthetic_live_diagnostic_stimulus' : 'synthetic_placeholder_stimulus',
+      'session_incomplete',
+    ].sort(),
     page: "operator_setup",
     revision: 0,
     configuration: null,

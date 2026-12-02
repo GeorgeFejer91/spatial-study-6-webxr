@@ -1,6 +1,7 @@
 import { Container, Video } from '@pmndrs/uikit'
 
 import {
+  GUIDED_AUDIO_PROVIDER_ID,
   PLACEHOLDER_STIMULUS_PROVIDER_ID,
   StimulusProviderError,
   type AudioClockEvidence,
@@ -68,12 +69,12 @@ interface OptionalVideoFrameCallback {
 }
 
 export function mediaAssetUrls(assignment: StudyMediaAssignment): {
-  video: string
+  video: string | null
   audio: string
 } {
   const base = import.meta.env.BASE_URL
   return {
-    video: `${base}assets/video/${encodeURIComponent(assignment.videoFile)}`,
+    video: assignment.videoFile === null ? null : `${base}assets/video/${encodeURIComponent(assignment.videoFile)}`,
     audio: `${base}assets/audio/${encodeURIComponent(assignment.audioFile)}`,
   }
 }
@@ -223,7 +224,7 @@ function combineUncertainty(
 
 function validAssignment(assignment: StimulusAssignment): boolean {
   return (
-    assignment.videoFile.trim().length > 0 &&
+    (assignment.videoFile === null || assignment.videoFile.trim().length > 0) &&
     assignment.audioFile.trim().length > 0 &&
     Number.isFinite(assignment.durationMs) &&
     assignment.durationMs > 0
@@ -231,7 +232,9 @@ function validAssignment(assignment: StimulusAssignment): boolean {
 }
 
 export class StudyMediaPlayer implements StimulusProvider {
-  readonly providerId = PLACEHOLDER_STIMULUS_PROVIDER_ID
+  get providerId() {
+    return this.assignment?.videoFile === null ? GUIDED_AUDIO_PROVIDER_ID : PLACEHOLDER_STIMULUS_PROVIDER_ID
+  }
   readonly root: Container
   readonly video: HTMLVideoElement
   /** Retained for API compatibility. Decoded Web Audio, not this element, owns audio playback. */
@@ -307,6 +310,7 @@ export class StudyMediaPlayer implements StimulusProvider {
     this.video.addEventListener('loadedmetadata', () => this.applyPendingPosition())
     this.audio.addEventListener('loadedmetadata', () => this.applyPendingPosition())
     this.video.addEventListener('error', () => {
+      if (!this.assignment?.videoFile) return
       this.fail(
         this.makeFailure(
           'playback',
@@ -343,12 +347,17 @@ export class StudyMediaPlayer implements StimulusProvider {
     this.failure = null
     this.lastProgressAt = -Infinity
     this.phase = positionMs >= assignment.durationMs ? 'ended' : 'preparing'
-    this.root.visible = true
+    this.root.visible = assignment.videoFile !== null
 
     const urls = mediaAssetUrls(assignment)
-    this.video.src = urls.video
+    if (urls.video !== null) {
+      this.video.src = urls.video
+      this.video.load()
+    } else if (this.video.hasAttribute('src')) {
+      this.video.removeAttribute('src')
+      this.video.load()
+    }
     this.audio.src = urls.audio
-    this.video.load()
     this.applyPendingPosition()
 
     this.preparation = this.decodeAudio(
@@ -514,7 +523,8 @@ export class StudyMediaPlayer implements StimulusProvider {
     const token = ++this.playbackGeneration
     const barrierId = request.barrierId?.trim() || null
     const delayMs = Math.max(0, scheduledStartAtPerformanceMs - this.performanceNow())
-    const videoTimer = setTimeout(() => this.startVideo(token, barrierId), delayMs)
+    const videoTimer = this.assignment.videoFile === null
+      ? null : setTimeout(() => this.startVideo(token, barrierId), delayMs)
     this.activePlayback = {
       source,
       token,
@@ -585,7 +595,7 @@ export class StudyMediaPlayer implements StimulusProvider {
   }
 
   show(): void {
-    if (this.assignment) this.root.visible = true
+    if (this.assignment?.videoFile) this.root.visible = true
   }
 
   update(timeMilliseconds: number): StudyMediaSnapshot {
@@ -595,7 +605,7 @@ export class StudyMediaPlayer implements StimulusProvider {
     const canonicalSeconds = Math.max(0, Math.min(durationSeconds, this.pendingPositionSeconds))
 
     if (
-      this.phase === 'playing' &&
+      this.assignment.videoFile !== null && this.phase === 'playing' &&
       this.activePlayback &&
       this.audioContext &&
       this.audioContext.currentTime >= this.activePlayback.startContextSeconds &&

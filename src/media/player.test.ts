@@ -111,6 +111,28 @@ describe('captureAudioClockEvidence', () => {
 })
 
 describe('StudyMediaPlayer Web Audio provider', () => {
+  it('schedules guided audio for a live visual assignment without requesting or playing video', async () => {
+    const context = new FakeAudioContext()
+    const effects = vi.fn()
+    const player = new StudyMediaPlayer({
+      createAudioContext: () => context as unknown as AudioContext,
+      fetchAudio: vi.fn(audioResponse),
+      performanceNow: () => 1_000,
+      onEffect: effects,
+    })
+    const videoPlay = vi.spyOn(player.video, 'play')
+    await player.prepare({ videoFile: null, audioFile: 'guidance.mp3', durationMs: 10_000 })
+    await player.scheduleStart({ barrierId: 'live-block' })
+    player.show()
+    vi.advanceTimersByTime(200)
+    expect(player.video.hasAttribute('src')).toBe(false)
+    expect(videoPlay).not.toHaveBeenCalled()
+    expect(player.root.visible).toBe(false)
+    expect(context.sources).toHaveLength(1)
+    expect(effects.mock.calls.map(([receipt]) => receipt.effect)).toEqual(['audio_scheduled'])
+    player.dispose()
+  })
+
   it('decodes audio and schedules its source against a future performance-clock T0', async () => {
     const context = new FakeAudioContext()
     const effects = vi.fn()

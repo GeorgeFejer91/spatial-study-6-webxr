@@ -58,6 +58,8 @@ const ENGLISH_COPY = {
   "block.heading": "Block {block} | {condition}",
   "block.assigned": "Assigned condition: {description}.",
   "block.media": "Media: {media} | Audio: {audio} | {duration}.",
+  "block.live_media": "Live particles (diagnostic)",
+  "block.live_instructions": "Keep both hands in view. Begin assessment starts live particles and guided audio.",
   "block.instructions":
     "Keep your attention on the labelled stimulus for the complete block. Press Begin assessment once; the app starts the assigned placeholder video and its guided audio, then hides this panel.",
   "condition.HC_HE": "high coherence / high energy",
@@ -114,6 +116,7 @@ const ENGLISH_COPY = {
   "scale.strongly_disagree": "Strongly disagree",
   "scale.strongly_agree": "Strongly agree",
   "page.technical_hold.title": "Session paused",
+  "technical_hold.live_body": "The live stimulus stopped. Reopen this diagnostic route to repeat the interrupted block from the beginning with a new attempt.",
   "technical_hold.body":
     "The session is preserved locally. An operator must resolve the problem before continuing.",
   "page.aborted.title": "Session aborted",
@@ -198,6 +201,8 @@ const GERMAN_COPY = {
   "block.heading": "Block {block} | {condition}",
   "block.assigned": "Zugewiesene Bedingung: {description}.",
   "block.media": "Medium: {media} | Audio: {audio} | {duration}.",
+  "block.live_media": "Live-Partikel (Diagnose)",
+  "block.live_instructions": "Halten Sie beide Hände im Sichtfeld. Bewertung beginnen startet die Live-Partikel und die Audioanleitung.",
   "block.instructions":
     "Richten Sie Ihre Aufmerksamkeit während des gesamten Blocks auf den beschrifteten Stimulus. Drücken Sie einmal auf Bewertung beginnen; die App startet das zugewiesene Platzhaltervideo und die gesprochenen Anweisungen und blendet anschließend dieses Panel aus.",
   "condition.HC_HE": "hohe Kohärenz / hohe Energie",
@@ -255,6 +260,7 @@ const GERMAN_COPY = {
   "scale.strongly_disagree": "Stimme überhaupt nicht zu",
   "scale.strongly_agree": "Stimme voll und ganz zu",
   "page.technical_hold.title": "Sitzung pausiert",
+  "technical_hold.live_body": "Der Live-Stimulus wurde gestoppt. Öffnen Sie diese Diagnose erneut, um den unterbrochenen Block in einem neuen Versuch von Beginn an zu wiederholen.",
   "technical_hold.body":
     "Die Sitzung ist lokal gesichert. Eine Bedienperson muss das Problem beheben, bevor die Sitzung fortgesetzt werden kann.",
   "page.aborted.title": "Sitzung abgebrochen",

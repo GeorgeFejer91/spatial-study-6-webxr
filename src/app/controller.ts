@@ -16,12 +16,14 @@ import {
   type StudyBridgeProjection,
 } from '../bridge/index.ts'
 import { StudyMediaPlayer, type StudyMediaSnapshot } from '../media/player.ts'
+import type { LiveStimulusFrameReceipt, StudyLiveStimulus } from '../media/live-stimulus-contract.ts'
 import type { StimulusEffectReceipt } from '../media/stimulus-provider.ts'
 import {
   downloadBlob,
   exportJsonBlob,
   exportResponsesCsv,
   StudyDatabase,
+  STUDY_DATABASE_NAME,
   type ExportRevision,
   type ParticipantProgress,
 } from '../persistence/database.ts'
@@ -56,6 +58,7 @@ export interface StudyControllerOptions {
   media: StudyMediaPlayer
   panelRenderer: StudyPanelRenderer
   bridge?: StudyBridgeClient
+  liveStimulus?: StudyLiveStimulus
 }
 
 function safeFilenameToken(value: string): string {
@@ -117,8 +120,12 @@ export class StudyController {
   private readonly media: StudyMediaPlayer
   private readonly panelRenderer: StudyPanelRenderer
   private readonly bridge: StudyBridgeClient | null
+  private readonly liveStimulus?: StudyLiveStimulus
+  private liveBarrierId: string | null = null
+  private liveFrameReceipt: Promise<boolean> | null = null
+  private liveFailureAttemptId: string | null = null
   private database: StudyDatabase | null = null
-  private state: ExperimentState = createInitialExperimentState()
+  private state: ExperimentState
   private durableRevision = -1
   private participantProgress: ParticipantProgress[] = []
   private storageHealthy = true
@@ -147,6 +154,8 @@ export class StudyController {
     this.media = options.media
     this.panelRenderer = options.panelRenderer
     this.bridge = options.bridge ?? null
+    this.liveStimulus = options.liveStimulus
+    this.state = createInitialExperimentState(this.liveStimulus ? 'live-diagnostic' : 'placeholder-video')
   }
 
   async initialize(): Promise<void> {
@@ -162,7 +171,7 @@ export class StudyController {
       }
     }
     try {
-      this.database = await StudyDatabase.open()
+      this.database = await StudyDatabase.open(this.liveStimulus ? `${STUDY_DATABASE_NAME}-live-diagnostic` : undefined)
       this.participantProgress = await this.database.listParticipantProgress()
       const recovered = await this.database.recoverActiveSession()
       if (recovered) {
@@ -310,6 +319,7 @@ export class StudyController {
 
   onMediaEnded(snapshot: StudyMediaSnapshot): void {
     if (this.state.page !== 'stimulus') return
+    this.liveStimulus?.pause()
     void this.completeMedia(snapshot)
   }
 
@@ -328,7 +338,13 @@ export class StudyController {
   onXRStateChange(presenting: boolean): void {
     this.xrPresenting = presenting
     this.shell.setXRPresenting(presenting)
+    if (!presenting) this.onLiveXRInterrupted('live_stimulus_xr_ended')
     this.render()
+  }
+
+  onLiveXRInterrupted(reason: string): void {
+    const block = this.state.blocks[this.state.currentBlockIndex]
+    if (block) this.onLiveStimulusFault(block.attemptId, reason)
   }
 
   async toggleXR(): Promise<void> {
@@ -346,6 +362,7 @@ export class StudyController {
   }
 
   shutdown(): void {
+    this.liveStimulus?.dispose()
     this.companionControls?.destroy()
     this.companionControls = null
     this.database?.close()
@@ -365,6 +382,8 @@ export class StudyController {
 
   private async pauseMediaAndRecording(): Promise<boolean> {
     if (!(await this.enqueue({ type: 'pause_media' }))) return false
+    this.liveStimulus?.pause()
+    this.liveBarrierId = null
     this.media.pause()
     const plan = conditionRecordingPlan(this.state)
     if (!plan || !(await this.applyRecordingJobControl('pause', plan))) {
@@ -382,8 +401,15 @@ export class StudyController {
   }
 
   private async resumeMediaAndRecording(): Promise<boolean> {
+    const block = this.state.blocks[this.state.currentBlockIndex]
+    if (this.liveStimulus && (this.state.page !== 'stimulus' || this.state.media.status !== 'paused' || !block)) return false
+    let audioStart
     try {
-      await this.media.play()
+      if (this.liveStimulus && block) {
+        audioStart = await this.media.scheduleStart({ barrierId: `${block.attemptId}:resume:${this.state.revision}` })
+      } else {
+        await this.media.play()
+      }
     } catch (error) {
       this.localMessage = error instanceof Error ? error.message : String(error)
       this.render()
@@ -402,11 +428,21 @@ export class StudyController {
       this.render()
       return false
     }
-    return this.recordSensorMarker(
+    const marked = await this.recordSensorMarker(
       'media_resumed',
       this.state,
       this.media.snapshot().positionMs,
     )
+    if (this.liveStimulus && block && audioStart) {
+      if (!marked || this.liveFailureAttemptId === block.attemptId || this.state.page !== 'stimulus') {
+        this.onLiveStimulusFault(block.attemptId, 'live_stimulus_resume_failed')
+        return false
+      }
+      this.liveBarrierId = audioStart.barrierId
+      this.liveFrameReceipt = null
+      this.liveStimulus.start(audioStart)
+    }
+    return marked
   }
 
   private enqueue(action: StudyAction): Promise<boolean> {
@@ -571,6 +607,19 @@ export class StudyController {
   }
 
   private async completeMedia(snapshot: StudyMediaSnapshot): Promise<void> {
+    const currentBlock = this.state.blocks[this.state.currentBlockIndex]
+    if (this.liveStimulus && currentBlock) {
+      if (this.liveFailureAttemptId === currentBlock.attemptId) return
+      const verified = await this.liveFrameReceipt
+      if (this.state.page !== 'stimulus' || this.liveFailureAttemptId === currentBlock.attemptId ||
+        this.state.blocks[this.state.currentBlockIndex]?.attemptId !== currentBlock.attemptId) return
+      if (!verified) {
+        await this.enterTechnicalHold('live_stimulus_first_frame_unverified')
+        this.localMessage = 'Questionnaires remain locked because the live stimulus draw was not verified.'
+        this.render()
+        return
+      }
+    }
     const recordingPlan = conditionRecordingPlan(this.state)
     if (!recordingPlan || !(await this.stopAndVerifyRecordingJob(recordingPlan))) {
       this.media.pause()
@@ -627,7 +676,43 @@ export class StudyController {
       })
   }
 
+  onLiveStimulusFrame(receipt: LiveStimulusFrameReceipt): void {
+    const { sessionId, configuration } = this.state
+    const block = this.state.blocks[this.state.currentBlockIndex]
+    if (!this.liveStimulus || this.state.page !== 'stimulus' || this.state.media.status !== 'playing' ||
+      !sessionId || !block || receipt.barrierId !== this.liveBarrierId ||
+      receipt.attemptId !== block.attemptId || receipt.variantId !== configuration?.variantId ||
+      receipt.conditionId !== block.conditionId || receipt.blockOrder !== block.blockOrder) return
+    this.liveBarrierId = null
+    const database = this.database
+    const write = database?.appendEvent(sessionId, 'stimulus_effect_observed', {
+      webxrRevision: this.state.revision,
+      ...snapshotSensorMarkerMetadata(this.state),
+      receipt,
+    }).then(() => true, () => false) ?? Promise.resolve(false)
+    this.liveFrameReceipt = write
+    void write.then((saved) => {
+      if (!saved) this.onLiveStimulusFault(block.attemptId, 'live_stimulus_receipt_persistence_failed')
+    })
+  }
+
+  onLiveStimulusFault(attemptId: string, reason: string): void {
+    const block = this.state.blocks[this.state.currentBlockIndex]
+    if (!this.liveStimulus || this.state.page !== 'stimulus' ||
+      block?.attemptId !== attemptId || this.liveFailureAttemptId === attemptId) return
+    this.liveFailureAttemptId = attemptId
+    void this.enterTechnicalHold(reason).catch(() => {
+      this.localMessage = `Live stimulus stopped. Technical hold could not be saved (${reason}).`
+      this.render()
+    })
+  }
+
   private async enterTechnicalHold(reason: string): Promise<boolean> {
+    if (this.liveStimulus) {
+      this.liveStimulus.pause()
+      this.liveBarrierId = null
+      this.media.pause()
+    }
     const recordingPlan = conditionRecordingPlan(this.state)
     if (recordingPlan) await this.stopRecordingJob(recordingPlan)
     const markerSaved = await this.recordSensorMarker('technical_hold', this.state)
@@ -995,9 +1080,26 @@ export class StudyController {
     }
     this.blockStartInFlight = true
     try {
+      if (this.liveStimulus) {
+        this.liveFrameReceipt = null
+        this.liveFailureAttemptId = null
+        this.liveBarrierId = null
+        try {
+          await this.liveStimulus.prepare({
+            attemptId: block.attemptId, blockOrder: block.blockOrder,
+            variantId: this.state.configuration.variantId, conditionId: block.conditionId,
+          })
+        } catch (error) {
+          this.localMessage = error instanceof Error ? error.message : String(error)
+          this.render()
+          return false
+        }
+        const latest = this.state
+        if (latest.page !== 'block_ready' || latest.blocks[latest.currentBlockIndex]?.attemptId !== block.attemptId) return false
+      }
       this.media.load(
         {
-          videoFile: block.videoFile,
+          videoFile: this.liveStimulus ? null : block.videoFile,
           audioFile: block.audioFile,
           durationMs: this.state.configuration.timingMode === 'full' ? 300_000 : 10_000,
         },
@@ -1019,7 +1121,9 @@ export class StudyController {
         this.render()
         return false
       }
-      await this.media.play()
+      const audioStart = this.liveStimulus
+        ? await this.media.scheduleStart({ barrierId: `${block.attemptId}:start` })
+        : (await this.media.play(), null)
       const accepted = await this.enqueue({
         type: 'start_block',
         startedAtUtc: new Date().toISOString(),
@@ -1038,6 +1142,11 @@ export class StudyController {
           : 'Media stopped after its durable ECG start marker failed, but technical hold could not be saved.'
         this.render()
         return false
+      }
+      if (this.liveStimulus && audioStart) {
+        if (this.liveFailureAttemptId === block.attemptId || this.state.page !== 'stimulus') return false
+        this.liveBarrierId = audioStart.barrierId
+        this.liveStimulus.start(audioStart)
       }
       return true
     } catch (error) {
@@ -1089,7 +1198,7 @@ export class StudyController {
       this.render()
       return
     }
-    this.state = createInitialExperimentState()
+    this.state = createInitialExperimentState(this.liveStimulus ? 'live-diagnostic' : 'placeholder-video')
     this.durableRevision = -1
     this.lastMediaRevisionPosition = 0
     this.sessionFinalized = false
@@ -1321,6 +1430,8 @@ export class StudyController {
     if (!accepted) {
       return { accepted: false, code: 'abort_failed', message: this.localMessage }
     }
+    this.liveStimulus?.pause()
+    this.liveBarrierId = null
     this.media.pause()
     const recordingPlan = conditionRecordingPlan(this.state)
     const jobStopped = !recordingPlan || (await this.stopRecordingJob(recordingPlan))
@@ -1392,6 +1503,7 @@ export class StudyController {
       polar: this.polar,
       recordingSessionReady: this.sessionRecordingReady(),
       startPreflightReady: this.bridgeStartPreflightReady(),
+      liveDiagnosticStimulus: Boolean(this.liveStimulus),
     })
     this.shell.setStatus(
       displayMessage ||

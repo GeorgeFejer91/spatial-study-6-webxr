@@ -326,6 +326,25 @@ interval, and average CPU time for hand tracking and updates. Compare these
 readings with **Static white particles** using the same poses. The diagnostic
 preset uses its own frequencies and coupling, separate from study profiles.
 
+## Live diagnostic study blocks
+
+To exercise the real block flow with live visuals, launch this WebXR build
+through the authenticated Sensor Bridge with `?stimulus=live-diagnostic`
+in the study URL. Choose 10-second timing and a synthetic manual ID. Both
+variants draw tracked hands and an icosphere. DHS animates the hands and SHD
+animates the icosphere. The frozen condition selects one of four diagnostic
+presets. The block keeps its assigned guided audio and its ECG recording job.
+
+Begin assessment requires both tracked hands and the usual recorder preflight.
+The renderer logs `live_first_frame` once all three particle carriers draw in
+the same XR frame. The receipt includes the block attempt, condition, roles,
+profile, and browser audio schedule. This measures a browser draw callback.
+If the draw is missing or hand tracking drops for a second, the block enters
+technical hold. Relaunch the live diagnostic route to recover the unfinished
+block with a new attempt. The route has a separate IndexedDB database and
+remains participant-ineligible. The default route continues to play its
+assigned placeholder video.
+
 ## Hybrid Sensor Bridge implementation
 
 The implemented host-side slice and its exact limitations are documented in

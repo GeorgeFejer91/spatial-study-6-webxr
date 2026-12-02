@@ -1,7 +1,5 @@
-import {
-  DynamicDrawUsage, Float32BufferAttribute, InstancedBufferAttribute, InstancedBufferGeometry,
-  Mesh, ShaderMaterial, Vector3, type Object3D, type SkinnedMesh,
-} from 'three'
+import { Vector3, type Object3D, type SkinnedMesh } from 'three'
+import { createParticleCloud } from './particle-cloud.ts'
 
 export interface HandAnchorSet {
   meshSha256: string
@@ -40,46 +38,8 @@ export function createHandSurfaceParticles(model: Object3D, skin: SkinnedMesh, a
   })
 
   const surface = new Float32Array(usedVertices.length * 3)
-  const centers = new Float32Array(COUNT * 3)
-  const centerAttribute = new InstancedBufferAttribute(centers, 3).setUsage(DynamicDrawUsage)
-  const colors = new Float32Array(centers.length)
-  const colorAttribute = new InstancedBufferAttribute(colors, 3).setUsage(DynamicDrawUsage)
-  const geometry = new InstancedBufferGeometry()
-  geometry.setAttribute('position', new Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3))
-  geometry.setIndex([0, 1, 2, 0, 2, 3])
-  geometry.setAttribute('center', centerAttribute)
-  geometry.setAttribute('particleColor', colorAttribute)
-  geometry.instanceCount = COUNT
-  const material = new ShaderMaterial({
-    depthTest: true,
-    depthWrite: true,
-    uniforms: { animated: { value: false } },
-    vertexShader: `
-      attribute vec3 center;
-      attribute vec3 particleColor;
-      uniform bool animated;
-      varying vec2 corner;
-      varying vec3 tint;
-      void main() {
-        corner = position.xy;
-        tint = animated ? particleColor : vec3(1.0);
-        vec4 eye = modelViewMatrix * vec4(center, 1.0);
-        eye.xy += position.xy * 0.0015;
-        gl_Position = projectionMatrix * eye;
-      }
-    `,
-    fragmentShader: `
-      varying vec2 corner;
-      varying vec3 tint;
-      void main() {
-        if (dot(corner, corner) > 1.0) discard;
-        gl_FragColor = vec4(tint, 1.0);
-      }
-    `,
-  })
-  const object = new Mesh(geometry, material)
-  object.visible = false
-  object.frustumCulled = false
+  const cloud = createParticleCloud(COUNT, 0.0015)
+  const { centers, colors, object } = cloud
   const point = new Vector3()
   const tangent = new Vector3()
   const bitangent = new Vector3()
@@ -87,11 +47,11 @@ export function createHandSurfaceParticles(model: Object3D, skin: SkinnedMesh, a
 
   return {
     object,
-    update(visible: boolean, driver?: Float32Array) {
+    dispose: cloud.dispose,
+    update(visible: boolean, driver?: Float32Array, displacementMeters = DIAGNOSTIC_DISPLACEMENT_M) {
       object.visible = visible
       if (!visible) return
       if (driver && driver.length !== centers.length) throw new Error('Invalid hand particle driver dimensions.')
-      material.uniforms.animated.value = driver !== undefined
 
       // Refresh the bone transforms before reading the current frame's skin.
       // Keep centers in the same scene space as the joint marker geometry.
@@ -114,14 +74,13 @@ export function createHandSurfaceParticles(model: Object3D, skin: SkinnedMesh, a
           normal.crossVectors(tangent, bitangent).normalize()
           bitangent.crossVectors(normal, tangent)
           point.fromArray(centers, i)
-            .addScaledVector(tangent, driver[i] * DIAGNOSTIC_DISPLACEMENT_M)
-            .addScaledVector(bitangent, driver[i + 1] * DIAGNOSTIC_DISPLACEMENT_M)
-            .addScaledVector(normal, driver[i + 2] * DIAGNOSTIC_DISPLACEMENT_M).toArray(centers, i)
+            .addScaledVector(tangent, driver[i] * displacementMeters)
+            .addScaledVector(bitangent, driver[i + 1] * displacementMeters)
+            .addScaledVector(normal, driver[i + 2] * displacementMeters).toArray(centers, i)
           for (let axis = 0; axis < 3; axis++) colors[i + axis] = 0.5 + 0.5 * driver[i + axis]
         }
       }
-      centerAttribute.needsUpdate = true
-      if (driver) colorAttribute.needsUpdate = true
+      cloud.upload(driver !== undefined)
     },
   }
 }

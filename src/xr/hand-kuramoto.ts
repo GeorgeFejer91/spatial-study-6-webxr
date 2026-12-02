@@ -98,13 +98,22 @@ export function createHandKuramotoField({ phases, frequencyHz, edges, coupling }
   }
 }
 
-export function createDiagnosticKuramotoField(count: number, edges: number[][], seed: number) {
+export interface DiagnosticKuramotoTuning {
+  frequencyMinHz: number
+  frequencySpanHz: number
+  coupling: number
+}
+
+export function createDiagnosticKuramotoField(
+  count: number, edges: number[][], seed: number,
+  tuning: DiagnosticKuramotoTuning = { frequencyMinHz: 0.55, frequencySpanHz: 0.29, coupling: 4.2 },
+) {
   let state = seed
   const randomUnit = () => {
     state = (Math.imul(state, 1664525) + 1013904223) >>> 0
     return state / 0x100000000
   }
   const phases = Float64Array.from({ length: count * AXES }, () => randomUnit() * TAU)
-  const frequencyHz = Float64Array.from({ length: phases.length }, () => 0.55 + 0.29 * randomUnit())
-  return createHandKuramotoField({ phases, frequencyHz, edges, coupling: 4.2 })
+  const frequencyHz = Float64Array.from({ length: phases.length }, () => tuning.frequencyMinHz + tuning.frequencySpanHz * randomUnit())
+  return createHandKuramotoField({ phases, frequencyHz, edges, coupling: tuning.coupling })
 }
