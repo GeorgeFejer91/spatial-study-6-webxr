@@ -47,6 +47,19 @@ test.each(['left', 'right'] as const)('places 1,024 anchors on the %s skin and f
   const expected = a.multiplyScalar(1 - u - v).addScaledVector(b, u).addScaledVector(c, v)
   expect(findAnchor(0).distanceTo(expected)).toBeLessThan(0.00001)
 
+  const driver = new Float32Array(1024 * 3)
+  driver[0] = 1
+  const tangent = b.clone().sub(mesh.getVertexPosition(
+    mesh.geometry.index?.getX(offset) ?? offset, new Vector3(),
+  ).applyMatrix4(mesh.matrixWorld)).normalize()
+  particles.update(true, driver)
+  const displacement = findAnchor(0).sub(expected)
+  expect(displacement.length()).toBeCloseTo(0.0035, 6)
+  expect(displacement.clone().normalize().dot(tangent)).toBeCloseTo(1, 6)
+  expect(particles.object.geometry.getAttribute('particleColor').getX(0)).toBe(1)
+  particles.update(true)
+  expect(findAnchor(0).distanceTo(expected)).toBeLessThan(0.00001)
+
   particles.update(false)
   expect(particles.object.visible).toBe(false)
 })

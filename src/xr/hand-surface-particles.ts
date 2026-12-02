@@ -10,6 +10,7 @@ export interface HandAnchorSet {
 }
 
 const COUNT = 1024
+const DIAGNOSTIC_DISPLACEMENT_M = 0.0035
 
 export function createHandSurfaceParticles(model: Object3D, skin: SkinnedMesh, anchorSet: HandAnchorSet) {
   if (anchorSet.anchors.length !== COUNT) throw new Error(`Expected ${COUNT} hand anchors.`)
@@ -41,19 +42,27 @@ export function createHandSurfaceParticles(model: Object3D, skin: SkinnedMesh, a
   const surface = new Float32Array(usedVertices.length * 3)
   const centers = new Float32Array(COUNT * 3)
   const centerAttribute = new InstancedBufferAttribute(centers, 3).setUsage(DynamicDrawUsage)
+  const colors = new Float32Array(centers.length)
+  const colorAttribute = new InstancedBufferAttribute(colors, 3).setUsage(DynamicDrawUsage)
   const geometry = new InstancedBufferGeometry()
   geometry.setAttribute('position', new Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3))
   geometry.setIndex([0, 1, 2, 0, 2, 3])
   geometry.setAttribute('center', centerAttribute)
+  geometry.setAttribute('particleColor', colorAttribute)
   geometry.instanceCount = COUNT
   const material = new ShaderMaterial({
     depthTest: true,
     depthWrite: true,
+    uniforms: { animated: { value: false } },
     vertexShader: `
       attribute vec3 center;
+      attribute vec3 particleColor;
+      uniform bool animated;
       varying vec2 corner;
+      varying vec3 tint;
       void main() {
         corner = position.xy;
+        tint = animated ? particleColor : vec3(1.0);
         vec4 eye = modelViewMatrix * vec4(center, 1.0);
         eye.xy += position.xy * 0.0015;
         gl_Position = projectionMatrix * eye;
@@ -61,9 +70,10 @@ export function createHandSurfaceParticles(model: Object3D, skin: SkinnedMesh, a
     `,
     fragmentShader: `
       varying vec2 corner;
+      varying vec3 tint;
       void main() {
         if (dot(corner, corner) > 1.0) discard;
-        gl_FragColor = vec4(1.0);
+        gl_FragColor = vec4(tint, 1.0);
       }
     `,
   })
@@ -71,12 +81,17 @@ export function createHandSurfaceParticles(model: Object3D, skin: SkinnedMesh, a
   object.visible = false
   object.frustumCulled = false
   const point = new Vector3()
+  const tangent = new Vector3()
+  const bitangent = new Vector3()
+  const normal = new Vector3()
 
   return {
     object,
-    update(visible: boolean) {
+    update(visible: boolean, driver?: Float32Array) {
       object.visible = visible
       if (!visible) return
+      if (driver && driver.length !== centers.length) throw new Error('Invalid hand particle driver dimensions.')
+      material.uniforms.animated.value = driver !== undefined
 
       // Refresh the bone transforms before reading the current frame's skin.
       // Keep centers in the same scene space as the joint marker geometry.
@@ -91,8 +106,22 @@ export function createHandSurfaceParticles(model: Object3D, skin: SkinnedMesh, a
           centers[i + axis] = surface[a + axis] * weights[i] +
             surface[b + axis] * weights[i + 1] + surface[c + axis] * weights[i + 2]
         }
+        if (driver) {
+          // Triangle axes are reconstructed from the current skinned positions.
+          point.fromArray(surface, a)
+          tangent.fromArray(surface, b).sub(point).normalize()
+          bitangent.fromArray(surface, c).sub(point)
+          normal.crossVectors(tangent, bitangent).normalize()
+          bitangent.crossVectors(normal, tangent)
+          point.fromArray(centers, i)
+            .addScaledVector(tangent, driver[i] * DIAGNOSTIC_DISPLACEMENT_M)
+            .addScaledVector(bitangent, driver[i + 1] * DIAGNOSTIC_DISPLACEMENT_M)
+            .addScaledVector(normal, driver[i + 2] * DIAGNOSTIC_DISPLACEMENT_M).toArray(centers, i)
+          for (let axis = 0; axis < 3; axis++) colors[i + axis] = 0.5 + 0.5 * driver[i + axis]
+        }
       }
       centerAttribute.needsUpdate = true
+      if (driver) colorAttribute.needsUpdate = true
     },
   }
 }

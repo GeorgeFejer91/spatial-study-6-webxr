@@ -319,6 +319,13 @@ to check that the paths stay on the same skin even as fingers approach each
 other. Regenerate after changing anchors with `node tools/generate-hand-neighbors.mjs`
 and verify with `npm run check:hand-neighbors`.
 
+Select **Kuramoto motion (diagnostic)** for color and small local displacements
+driven by independent oscillator fields on the two hand graphs. Motion pauses
+for a hand when tracking is lost. The HUD shows XR callback rate, p95 callback
+interval, and average CPU time for hand tracking and updates. Compare these
+readings with **Static white particles** using the same poses. The diagnostic
+preset uses its own frequencies and coupling, separate from study profiles.
+
 ## Hybrid Sensor Bridge implementation
 
 The implemented host-side slice and its exact limitations are documented in

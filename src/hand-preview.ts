@@ -8,13 +8,15 @@ import { fitPanelButtons } from './companion/panel-text.ts'
 import { bindLiveHandMesh, type LiveHandState } from './xr/live-hand-mesh.ts'
 import { createHandSurfaceParticles } from './xr/hand-surface-particles.ts'
 import { createHandNeighborOverlay } from './xr/hand-surface-neighbors.ts'
+import { createDiagnosticKuramotoField } from './xr/hand-kuramoto.ts'
+import { createHandPreviewTiming } from './xr/hand-preview-timing.ts'
 import leftAsset from './xr/hand-preview-assets/left.glb?url'
 import rightAsset from './xr/hand-preview-assets/right.glb?url'
 import assetLicense from './xr/hand-preview-assets/LICENSE.md?url&no-inline'
 import leftAnchors from './xr/hand-preview-assets/left-anchors.json'
 import rightAnchors from './xr/hand-preview-assets/right-anchors.json'
-import { probePoints as leftProbePoints, probeSegments as leftProbeSegments } from './xr/hand-preview-assets/left-neighbors.json'
-import { probePoints as rightProbePoints, probeSegments as rightProbeSegments } from './xr/hand-preview-assets/right-neighbors.json'
+import leftNeighbors from './xr/hand-preview-assets/left-neighbors.json'
+import rightNeighbors from './xr/hand-preview-assets/right-neighbors.json'
 
 const canvas = document.querySelector<HTMLCanvasElement>('#preview-canvas')!
 const enter = document.querySelector<HTMLButtonElement>('#enter-vr')!
@@ -43,39 +45,43 @@ async function setup() {
 
   const loader = new GLTFLoader()
   const [left, right] = await Promise.all([
-    { url: leftAsset, anchors: leftAnchors, neighbors: { probePoints: leftProbePoints, probeSegments: leftProbeSegments } },
-    { url: rightAsset, anchors: rightAnchors, neighbors: { probePoints: rightProbePoints, probeSegments: rightProbeSegments } },
-  ].map(async ({ url, anchors, neighbors }) => {
+    { url: leftAsset, anchors: leftAnchors, neighbors: leftNeighbors },
+    { url: rightAsset, anchors: rightAnchors, neighbors: rightNeighbors },
+  ].map(async ({ url, anchors, neighbors }, i) => {
     const { scene: model } = await loader.loadAsync(url)
     const hand = bindLiveHandMesh(model)
     const particles = createHandSurfaceParticles(model, hand.mesh, anchors)
     const graph = createHandNeighborOverlay(model, hand.mesh, neighbors)
+    const motion = createDiagnosticKuramotoField(anchors.anchors.length, neighbors.edges, i + 1)
     scene.add(model, hand.markers, particles.object, graph.lines, graph.markers)
-    return { ...hand, particles, graph }
+    return { ...hand, particles, graph, motion }
   }))
   const hands = { left, right }
 
   const display = document.createElement('canvas')
   display.width = 512
-  display.height = 112
+  display.height = 160
   const displayContext = display.getContext('2d')
   if (!displayContext) throw new Error('Could not initialize the tracking display.')
   const context = displayContext
   const texture = new CanvasTexture(display)
   texture.colorSpace = SRGBColorSpace
   const hud = new Sprite(new SpriteMaterial({ map: texture, depthTest: false, depthWrite: false, toneMapped: false }))
-  hud.scale.set(0.46, 0.10, 1)
+  hud.scale.set(0.46, 0.144, 1)
   hud.renderOrder = 2
   hud.visible = false
   scene.add(hud)
   const headRotation = new Quaternion()
   const hudOffset = new Vector3()
   const states: Record<(typeof sides)[number], LiveHandState> = { left: 'waiting', right: 'waiting' }
+  const timing = createHandPreviewTiming()
+  let frameRateText = ''
+  let handTimeText = ''
   let lastTrackingText = ''
   function showTracking() {
     const leftText = `Left: ${stateLabels[states.left]}`
     const rightText = `Right: ${stateLabels[states.right]}`
-    const trackingText = `${leftText} · ${rightText}`
+    const trackingText = [leftText, rightText, frameRateText, handTimeText].filter(Boolean).join(' · ')
     if (trackingText === lastTrackingText) return
     lastTrackingText = trackingText
     tracking.textContent = trackingText
@@ -83,8 +89,11 @@ async function setup() {
     context.fillRect(0, 0, display.width, display.height)
     context.font = '600 30px system-ui, sans-serif'
     context.fillStyle = '#f2f5f8'
-    context.fillText(leftText, 18, 42)
-    context.fillText(rightText, 18, 85)
+    context.fillText(leftText, 18, 34)
+    context.fillText(rightText, 18, 68)
+    context.font = '26px system-ui, sans-serif'
+    context.fillText(frameRateText, 18, 108)
+    context.fillText(handTimeText, 18, 140)
     texture.needsUpdate = true
   }
   showTracking()
@@ -103,9 +112,10 @@ async function setup() {
   observer.observe(canvas)
   resize()
 
-  renderer.setAnimationLoop((_time, frame) => {
+  renderer.setAnimationLoop((time, frame) => {
     const space = renderer.xr.getReferenceSpace()
     if (!frame || !space) return
+    const handStartedAt = performance.now()
     let leftSource: XRHand | undefined
     let rightSource: XRHand | undefined
     for (const source of frame.session.inputSources) {
@@ -118,14 +128,21 @@ async function setup() {
     states.right = hands.right.update(frame, rightSource, space)
     const previewMode = mode.value
     const showNeighbors = previewMode === 'surface-neighbors'
-    const showParticles = showNeighbors || previewMode === 'particles' || previewMode === 'particles-joints'
+    const showMotion = previewMode === 'kuramoto-motion'
+    const showParticles = showMotion || showNeighbors || previewMode === 'particles' || previewMode === 'particles-joints'
     for (const side of sides) {
-      const { mesh, markers, particles, graph } = hands[side]
+      const { mesh, markers, particles, graph, motion } = hands[side]
       const tracked = states[side] === 'tracked'
       mesh.visible &&= previewMode === 'mesh' || previewMode === 'both'
       markers.visible &&= previewMode === 'joints' || previewMode === 'both' || previewMode === 'particles-joints'
-      particles.update(showParticles && tracked)
+      motion.advance(showMotion && tracked ? time : null)
+      particles.update(showParticles && tracked, showMotion ? motion.driver : undefined)
       graph.update(showNeighbors && tracked)
+    }
+    const sample = timing.record(time, performance.now() - handStartedAt)
+    if (sample) {
+      frameRateText = `${sample.fps} XR fps · p95 ${sample.p95Ms.toFixed(1)} ms`
+      handTimeText = `Hand update ${sample.handMs.toFixed(1)} ms`
     }
     showTracking()
 
@@ -145,8 +162,11 @@ async function setup() {
       hands[side].reset()
       hands[side].particles.update(false)
       hands[side].graph.update(false)
+      hands[side].motion.reset()
       states[side] = 'waiting'
     }
+    timing.reset()
+    frameRateText = handTimeText = ''
     hud.visible = false
     showTracking()
     status.textContent = 'Session ended. Select Enter VR to try again.'
